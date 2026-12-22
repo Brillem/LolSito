@@ -41,6 +41,7 @@ import com.example.lolsito.core.ui.AppTopBar
 import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.SectionTitle
 import com.example.lolsito.core.ui.Spacing
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.ui.theme.LolSitoTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -54,26 +55,41 @@ fun SettingsScreen(viewModel: SettingsViewModel, zoneId: ZoneId, onBack: () -> U
     // The same choices change on other screens, and notifications in the system settings: read them again.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
     val context = LocalContext.current
+    // The switches show their own state, so they only tick.
+    val feedback = rememberActionFeedback()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.onNotificationPermissionResult(granted)
+        if (granted) feedback.toggled(true)
     }
     val onToggleReminders = {
         when {
-            state.remindersEnabled -> viewModel.disableReminders()
+            state.remindersEnabled -> {
+                viewModel.disableReminders()
+                feedback.toggled(false)
+            }
             // Android 13+ needs the permission to notify; the system asks only when it is not granted yet.
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else -> viewModel.enableReminders()
+            else -> {
+                viewModel.enableReminders()
+                feedback.toggled(true)
+            }
         }
     }
     SettingsContent(
         state = state,
         zoneId = zoneId,
         onBack = onBack,
-        onToggleNoSpoilers = viewModel::toggleNoSpoilers,
+        onToggleNoSpoilers = {
+            feedback.toggled(!state.noSpoilers)
+            viewModel.toggleNoSpoilers()
+        },
         onToggleReminders = onToggleReminders,
-        onRemoveReminder = viewModel::removeReminder,
+        onRemoveReminder = { matchId ->
+            viewModel.removeReminder(matchId)
+            feedback.toggled(false, "Reminder removed")
+        },
         modifier = modifier,
     )
 }

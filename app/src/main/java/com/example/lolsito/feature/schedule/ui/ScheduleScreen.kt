@@ -95,6 +95,7 @@ import com.example.lolsito.core.ui.TeamLogo
 import com.example.lolsito.core.ui.WhileStarted
 import com.example.lolsito.core.ui.matchDescription
 import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
 import com.example.lolsito.feature.schedule.domain.isFavoriteIn
@@ -133,13 +134,18 @@ fun ScheduleScreen(
         viewModel.refreshFavorites()
         viewModel.refreshNoSpoilers()
     }
+    val feedback = rememberActionFeedback()
     CompositionLocalProvider(LocalNow provides now) {
     ScheduleContent(
         state = state,
         onToggleLeague = viewModel::toggleLeague,
         onToggleLiveOnly = viewModel::toggleLiveOnly,
         onToggleFavoritesOnly = viewModel::toggleFavoritesOnly,
-        onToggleNoSpoilers = viewModel::toggleNoSpoilers,
+        onToggleNoSpoilers = {
+            val on = !state.noSpoilers
+            viewModel.toggleNoSpoilers()
+            feedback.toggled(on, if (on) "Results hidden" else "Results shown")
+        },
         onRetry = viewModel::retry,
         onLoadOlder = viewModel::loadOlder,
         onLoadNewer = viewModel::loadNewer,

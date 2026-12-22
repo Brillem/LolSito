@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +64,7 @@ import com.example.lolsito.core.ui.RowChevron
 import com.example.lolsito.core.ui.ScorePlate
 import com.example.lolsito.core.ui.asGlow
 import com.example.lolsito.core.ui.matchDescription
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.core.ui.topBarGlow
 import com.example.lolsito.feature.teams.ui.BellIcon
 import com.example.lolsito.feature.teams.ui.BellOutlineIcon
@@ -138,17 +140,28 @@ fun MatchDetailScreen(
     val reminderButton by viewModel.reminderButton.collectAsStateWithLifecycle()
     WhileStarted(viewModel) { viewModel.pollWhileVisible() }
     val context = LocalContext.current
+    val feedback = rememberActionFeedback()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.onNotificationPermissionResult(granted)
+        if (granted) feedback.toggled(true, REMINDER_SET_MESSAGE)
     }
+    // The reminder reads as set at once, and goes back when it could not be saved: the message has to go too.
+    val reminderNotice = reminderButton?.notice
+    LaunchedEffect(reminderNotice) { if (reminderNotice != null) feedback.dismissMessage() }
     val onToggleReminder = {
         when {
-            reminderButton?.isSet == true -> viewModel.removeReminder()
+            reminderButton?.isSet == true -> {
+                viewModel.removeReminder()
+                feedback.toggled(false, "Reminder removed")
+            }
             // Android 13+ needs the permission to notify; the system asks only when it is not granted yet.
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else -> viewModel.setReminder()
+            else -> {
+                viewModel.setReminder()
+                feedback.toggled(true, REMINDER_SET_MESSAGE)
+            }
         }
     }
     MatchDetailContent(
@@ -170,6 +183,8 @@ fun MatchDetailScreen(
         onToggleReminder = onToggleReminder,
     )
 }
+
+private const val REMINDER_SET_MESSAGE = "Reminder set for the start of the match"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

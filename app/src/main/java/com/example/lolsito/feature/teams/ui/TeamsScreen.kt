@@ -69,6 +69,7 @@ import com.example.lolsito.core.ui.SkeletonScreen
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.TeamLogo
 import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.core.ui.rememberTeamAccent
 import com.example.lolsito.feature.schedule.ui.FavoriteStar
 import com.example.lolsito.feature.teams.domain.PlayerHit
@@ -96,17 +97,26 @@ fun TeamsScreen(
         viewModel.refreshNotificationsNotice()
     }
     val context = LocalContext.current
+    val feedback = rememberActionFeedback()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.onNotificationPermissionResult(granted)
+        // Denied keeps the bell off, and the notice next to it says why.
+        if (granted) feedback.toggled(true, REMINDERS_ON_MESSAGE)
     }
     val onToggleReminders = {
         when {
-            state.remindersEnabled -> viewModel.disableReminders()
+            state.remindersEnabled -> {
+                viewModel.disableReminders()
+                feedback.toggled(false, "Match reminders off")
+            }
             // Android 13+ needs the permission to notify; the system asks only when it is not granted yet.
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else -> viewModel.enableReminders()
+            else -> {
+                viewModel.enableReminders()
+                feedback.toggled(true, REMINDERS_ON_MESSAGE)
+            }
         }
     }
     TeamsContent(
@@ -125,6 +135,8 @@ fun TeamsScreen(
     // Going back while searching clears the search first.
     BackHandler(enabled = state.isSearching) { viewModel.clearQuery() }
 }
+
+private const val REMINDERS_ON_MESSAGE = "Match reminders on for your favorites"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

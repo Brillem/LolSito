@@ -72,6 +72,7 @@ import com.example.lolsito.core.ui.asGlow
 import com.example.lolsito.core.ui.headerScrolledFraction
 import com.example.lolsito.core.ui.liveBorder
 import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.core.ui.rememberTeamAccent
 import com.example.lolsito.core.ui.topBarGlow
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
@@ -106,6 +107,7 @@ fun TeamProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val feedback = rememberActionFeedback()
     TeamProfileContent(
         state = state,
         onBack = onBack,
@@ -113,7 +115,11 @@ fun TeamProfileScreen(
         onLoadOlder = viewModel::loadOlder,
         onMatchClick = onMatchClick,
         onTournamentClick = onTournamentClick,
-        onToggleFavorite = viewModel::toggleFavorite,
+        onToggleFavorite = {
+            val on = !state.isFavorite
+            viewModel.toggleFavorite()
+            state.profile?.let { feedback.toggled(on, if (on) "${it.name} added to favorites" else "${it.name} removed from favorites") }
+        },
         onRefresh = viewModel::refresh,
         modifier = modifier,
     )

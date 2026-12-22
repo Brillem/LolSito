@@ -6,19 +6,28 @@ import com.example.lolsito.core.network.dto.ScheduleResponse
 import com.example.lolsito.core.network.dto.StandingsResponse
 import com.example.lolsito.core.network.dto.TeamsResponse
 import com.example.lolsito.core.network.dto.TournamentsResponse
+import kotlinx.serialization.SerializationException
+import retrofit2.HttpException
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.Query
+import java.io.IOException
 
 interface LolEsportsApi {
+    /** [cacheControl] is only for [ONLY_STORED]; see [storedOrNull]. */
     @GET("getLeagues")
-    suspend fun getLeagues(): LeaguesResponse
+    suspend fun getLeagues(@Header("Cache-Control") cacheControl: String? = null): LeaguesResponse
 
-    /** [leagueIds] is a comma-separated list. Cursor tokens are only valid for the same filter. */
+    /**
+     * [leagueIds] is a comma-separated list. Cursor tokens are only valid for the same filter. [cacheControl] is
+     * only for [ONLY_STORED]; see [storedOrNull].
+     */
     @GET("getSchedule")
     suspend fun getSchedule(
         @Query("leagueId") leagueIds: String,
         @Query("pageToken") pageToken: String? = null,
+        @Header("Cache-Control") cacheControl: String? = null,
     ): ScheduleResponse
 
     /**
@@ -58,4 +67,15 @@ interface LolEsportsApi {
      */
     @GET("getTeams")
     suspend fun getAllTeams(): TeamsResponse
+}
+
+/** The answer of an [ONLY_STORED] [request], or null when there is no usable stored copy. */
+suspend fun <T> storedOrNull(request: suspend () -> T): T? = try {
+    request()
+} catch (_: HttpException) {
+    null
+} catch (_: IOException) {
+    null
+} catch (_: SerializationException) {
+    null
 }

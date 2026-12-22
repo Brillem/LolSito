@@ -1,5 +1,7 @@
 package com.example.lolsito.core.network
 
+import com.example.lolsito.core.leagues.RemoteLeaguesRepository
+import com.example.lolsito.feature.schedule.data.ScheduleRepositoryImpl
 import com.example.lolsito.testutil.Fixtures
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
@@ -120,6 +122,50 @@ class OfflineFallbackTest {
 
         assertTrue(failure is IOException)
         assertNull(offlineState.cachedSince.value)
+    }
+
+    @Test
+    fun `asking for the stored copy only never uses the network nor counts as offline`() = runTest {
+        server.enqueue(storable("getSchedule_worlds.json"))
+        api.getSchedule(leagueIds = "1")
+
+        val copy = api.getSchedule(leagueIds = "1", cacheControl = ONLY_STORED)
+
+        assertEquals(80, copy.data.schedule.events.size)
+        assertEquals(1, server.requestCount)
+        assertNull(offlineState.cachedSince.value)
+    }
+
+    @Test
+    fun `asking for the stored copy only leaves an offline state as it was`() = runTest {
+        server.enqueue(storable("getSchedule_worlds.json"))
+        api.getSchedule(leagueIds = "1")
+        networkUp = false
+        api.getSchedule(leagueIds = "1")
+        val cachedSince = offlineState.cachedSince.value
+
+        api.getSchedule(leagueIds = "1", cacheControl = ONLY_STORED)
+
+        assertNotNull(cachedSince)
+        assertEquals(cachedSince, offlineState.cachedSince.value)
+    }
+
+    @Test
+    fun `the repositories read the stored copy, and nothing when there is none`() = runTest {
+        val schedule = ScheduleRepositoryImpl(api)
+        val leagues = RemoteLeaguesRepository(api)
+        assertNull(schedule.getStoredSchedule(listOf("1", "2")))
+        assertNull(leagues.getStoredLeagues())
+        assertEquals(0, server.requestCount)
+
+        server.enqueue(storable("getSchedule_worlds.json"))
+        server.enqueue(storable("getLeagues.json"))
+        schedule.getSchedule(listOf("1", "2"), pageToken = null)
+        leagues.getLeagues()
+
+        assertEquals(80, schedule.getStoredSchedule(listOf("1", "2"))?.events?.size)
+        assertEquals("worlds", leagues.getStoredLeagues()?.first()?.slug)
+        assertEquals(2, server.requestCount)
     }
 
     @Test

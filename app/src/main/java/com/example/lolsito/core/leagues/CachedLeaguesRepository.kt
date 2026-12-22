@@ -21,4 +21,7 @@ class CachedLeaguesRepository(private val source: LeaguesRepository) : LeaguesRe
             cached ?: source.getLeagues().also { cached = it }
         }
     }
+
+    /** Never kept in memory, so [getLeagues] still fetches. */
+    override suspend fun getStoredLeagues(): List<League>? = cached ?: source.getStoredLeagues()
 }

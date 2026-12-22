@@ -189,7 +189,7 @@ private enum class Side(val label: String, val color: Color) {
 // picture that is missing.
 
 /** A player name and the K/D/A beside it. */
-private val ScoreboardText = LabelText.Number.copy(fontSize = 15.sp, lineHeight = 18.sp)
+private val ScoreboardText = LabelText.Number.copy(fontSize = 14.sp, lineHeight = 18.sp)
 
 /** The creep score over the K/D/A, and the cells of the stats view. */
 private val ScoreboardCaption = LabelText.Number.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
@@ -524,7 +524,7 @@ private fun MatchupHeader(blue: GameTeam?, red: GameTeam?, alone: Boolean) {
 // The first line of a half is at least as tall as the champion portrait; the second line depends on the view. In a
 // live game a thin health bar sits between the two. Both halves of a row stack the same lines in the same styles, so
 // they line up without fixed heights, which would cut large text.
-private val PORTRAIT_SIZE = 40.dp
+private val PORTRAIT_SIZE = 36.dp
 private val LINE_GAP = 4.dp
 private val KDA_MIN_WIDTH = 50.dp
 private val KEYSTONE_SIZE = 18.dp

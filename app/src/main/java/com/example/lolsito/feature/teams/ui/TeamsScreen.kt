@@ -73,7 +73,6 @@ import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.core.ui.rememberTeamAccent
 import com.example.lolsito.feature.schedule.ui.FavoriteStar
 import com.example.lolsito.feature.teams.domain.PlayerHit
-import com.example.lolsito.feature.teams.domain.TeamSearchResults
 import com.example.lolsito.feature.teams.domain.TeamSummary
 import com.example.lolsito.ui.theme.LabelText
 import com.example.lolsito.ui.theme.LolSitoTheme

@@ -79,7 +79,6 @@ import com.example.lolsito.core.ui.SkeletonBlock
 import com.example.lolsito.core.ui.SkeletonScreen
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.TeamLogo
-import com.example.lolsito.core.ui.matchDescription
 import com.example.lolsito.feature.schedule.ui.FavoriteStar
 import com.example.lolsito.feature.schedule.ui.MatchCaption
 import com.example.lolsito.feature.schedule.ui.MatchScoreboard

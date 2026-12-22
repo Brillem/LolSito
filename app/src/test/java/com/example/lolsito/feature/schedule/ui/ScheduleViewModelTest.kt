@@ -1748,6 +1748,17 @@ class ScheduleViewModelTest {
     }
 
     @Test
+    fun `a stored copy that cannot be read does not stop the fresh one`() = runTest(dispatcher) {
+        storedSetUp()
+        repository.storedError = IllegalStateException("unreadable copy")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(LoadStatus.Content, vm.uiState.value.status)
+        assertEquals(listOf("fresh"), vm.uiState.value.upcomingIds())
+    }
+
+    @Test
     fun `a first load that fails after the stored copy says so and leaves nothing of it`() = runTest(dispatcher) {
         storedSetUp()
         repository.scheduleError = IOException("boom")
@@ -1858,7 +1869,12 @@ class ScheduleViewModelTest {
             return pages[key] ?: error("No page for $key")
         }
 
-        override suspend fun getStoredSchedule(leagueIds: List<String>) = stored[leagueIds.toSet()]
+        var storedError: Throwable? = null
+
+        override suspend fun getStoredSchedule(leagueIds: List<String>): SchedulePage? {
+            storedError?.let { throw it }
+            return stored[leagueIds.toSet()]
+        }
     }
 
     private companion object {

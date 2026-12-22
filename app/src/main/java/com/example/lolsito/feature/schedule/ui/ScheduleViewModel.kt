@@ -368,7 +368,13 @@ class ScheduleViewModel(
                 if (!leaguesLoaded) {
                     val leagues = coroutineScope {
                         val request = async { leaguesRepository.getLeagues() }
-                        showStored()
+                        try {
+                            showStored()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // The stored copy is a nicety: without it the first load is simply as before.
+                        }
                         request.await()
                     }
                     // One update, so the chips never show the default selection next to the real leagues.

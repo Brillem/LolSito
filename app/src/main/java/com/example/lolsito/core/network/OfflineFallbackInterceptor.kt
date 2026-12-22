@@ -12,6 +12,12 @@ import java.time.Instant
 class OfflineCache(val directory: File, val state: OfflineState)
 
 /**
+ * `Cache-Control` of a request that wants the stored copy, however old, and never the network. Without a copy (or
+ * without a cache) it is answered with a 504.
+ */
+const val ONLY_STORED = "only-if-cached, max-stale=2147483647"
+
+/**
  * Network first, stored copy as a fallback. Every request goes to the network, also while its stored
  * copy is still fresh, so a refresh always brings new data. Only when the network cannot be reached
  * (an [IOException], never an HTTP error status) the request is repeated against the client's cache
@@ -19,11 +25,15 @@ class OfflineCache(val directory: File, val state: OfflineState)
  *
  * A request marked `Cache-Control: no-store` (live data) is neither stored nor answered from a copy.
  *
+ * A request marked [ONLY_STORED] is answered from its copy without trying the network, so it says nothing about
+ * the network and leaves the [state] as it is.
+ *
  * Needs a client with a [okhttp3.Cache]; see [NetworkModule.createOkHttpClient].
  */
 class OfflineFallbackInterceptor(private val state: OfflineState) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        if (request.cacheControl.onlyIfCached) return chain.proceed(request)
         val live = request.cacheControl.noStore
         val networkRequest = request.newBuilder()
             .cacheControl(if (live) NETWORK_UNSTORED else CacheControl.FORCE_NETWORK)

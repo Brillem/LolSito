@@ -2,6 +2,7 @@ package com.example.lolsito.core.network
 
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -22,6 +23,9 @@ object NetworkModule {
      *
      * Explicit timeouts ([CONNECT_TIMEOUT], [READ_TIMEOUT], [CALL_TIMEOUT]) make a dead or very slow network
      * fail soon, so the offline fallback answers quickly instead of after the much longer defaults.
+     *
+     * Up to [MAX_REQUESTS_PER_HOST] requests run at once: a team profile alone asks for about a dozen, and with
+     * OkHttp's default of 5 its matches waited behind the standings. They share one HTTP/2 connection.
      */
     fun createOkHttpClient(
         builder: OkHttpClient.Builder = OkHttpClient.Builder(),
@@ -31,6 +35,7 @@ object NetworkModule {
             .connectTimeout(CONNECT_TIMEOUT)
             .readTimeout(READ_TIMEOUT)
             .callTimeout(CALL_TIMEOUT)
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
         builder.addInterceptor(ApiKeyInterceptor())
         if (offlineCache != null) {
             builder.cache(Cache(offlineCache.directory, OFFLINE_CACHE_MAX_BYTES))
@@ -40,6 +45,7 @@ object NetworkModule {
         return builder.build()
     }
 
+    private const val MAX_REQUESTS_PER_HOST = 16
     private const val OFFLINE_CACHE_MAX_BYTES = 20L * 1024 * 1024
 
     val CONNECT_TIMEOUT: Duration = Duration.ofSeconds(5)

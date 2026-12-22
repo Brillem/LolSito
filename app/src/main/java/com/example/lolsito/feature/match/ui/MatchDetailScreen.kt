@@ -218,6 +218,8 @@ fun MatchDetailContent(
             "Match",
             onBack,
             modifier = Modifier.topBarGlow(listState, background) { scrolled ->
+                // Nothing to continue until the header is there.
+                if (teams.isEmpty()) return@topBarGlow
                 drawRect(sideGlow(accents))
                 // The header's own glow starts to fade a third of the way down.
                 val faded = ((scrolled - GLOW_FADE_START) / (1f - GLOW_FADE_START)).coerceIn(0f, 1f)

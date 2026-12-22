@@ -149,6 +149,8 @@ fun TeamProfileContent(
             title = state.profile?.name ?: "Team",
             onBack = onBack,
             modifier = Modifier.topBarGlow(listState, background) { scrolled ->
+                // Nothing to continue until the header is there.
+                if (state.profile == null) return@topBarGlow
                 val glow = accent.asGlow()
                 drawRect(glow.copy(alpha = glow.alpha * (1f - scrolled)))
             },

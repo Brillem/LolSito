@@ -81,6 +81,15 @@ class BracketNavigationTest {
     }
 
     @Test
+    fun `a swiss stage opens by the same rule`() {
+        fun round(vararg matches: String) = SwissColumn("Round", matches.map(::match), emptyList())
+
+        assertEquals(1, currentSwissRound(listOf(round("BLG 1-0 DK"), round("BLG 1-0 T1"))))
+        assertEquals(1, currentSwissRound(listOf(round("BLG 1-0 DK"), round("BLG v T1"), round("TBD v TBD"))))
+        assertEquals(0, currentSwissRound(emptyList()))
+    }
+
+    @Test
     fun `the teams of a bracket are listed once, favorites first, without placeholders`() {
         assertEquals(listOf("BFX", "T1", "KT", "DK", "GEN", "HLE"), bracketTeams(lck, emptyList()).map { it.code })
         assertEquals(listOf("HLE", "BFX", "T1", "KT", "DK", "GEN"), bracketTeams(lck, listOf("HLE Esports")).map { it.code })

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +59,7 @@ import com.example.lolsito.ui.theme.LabelText
 /**
  * A bracket drawn from its official layout: one column per API column, each cell under its official title,
  * each match a card, and a line from every match to the match its winner plays next. Drops to a lower
- * bracket get no line, unless the followed team made it. Over it, [BracketBar] moves between rounds and picks the
+ * bracket get no line, unless the followed team made it. [BracketBar] goes over it to move between rounds and pick the
  * team to follow; dragging the tree sideways moves between rounds too.
  */
 @Composable
@@ -74,19 +73,19 @@ internal fun BracketView(
     favoriteNames: List<String> = emptyList(),
 ) {
     Column(modifier.fillMaxWidth()) {
-        BracketBar(state, favoriteNames)
         BracketColumns(state, row.lines, onMatchClick, noSpoilers, favoriteNames, Modifier.padding(top = 8.dp))
         if (state.resultsHidden) HiddenTeamsNote()
     }
 }
 
 /**
- * Swiss stage: one column per round, scrolling horizontally. Inside a round the matches sit under the record
+ * Swiss stage: one column per round, scrolling horizontally from round to round, with [SwissBar] over it. Inside a round the matches sit under the record
  * their teams had going in; with [noSpoilers] on, the round lists its matches without records.
  */
 @Composable
-fun SwissView(
+internal fun SwissView(
     row: StandingsRow.SwissRow,
+    rounds: RoundsState,
     onMatchClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     noSpoilers: Boolean = false,
@@ -96,7 +95,7 @@ fun SwissView(
     Row(
         modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(rounds.scroll, flingBehavior = rememberSnapFlingBehavior(rounds.snapping))
             .padding(horizontal = Spacing.Screen, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(CONNECTOR_WIDTH),
     ) {
@@ -179,7 +178,7 @@ private fun BracketColumns(
     Box(
         modifier
             .fillMaxWidth()
-            .horizontalScroll(state.scroll, flingBehavior = rememberSnapFlingBehavior(state.snapping))
+            .horizontalScroll(state.rounds.scroll, flingBehavior = rememberSnapFlingBehavior(state.rounds.snapping))
             .padding(horizontal = Spacing.Screen, vertical = 8.dp),
     ) {
         Box(Modifier.size(size.width(columns.size), slot * placement.height)) {

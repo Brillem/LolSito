@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -53,26 +54,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Over a bracket: the chip that picks the team to follow, then a tab per round. A tab brings its round to the middle,
- * and the selected one keeps up with the tree when that is dragged instead.
+ * and the selected one keeps up with the tree when that is dragged instead. It stays at the top of the list.
  */
 @Composable
 internal fun BracketBar(state: BracketState, favoriteNames: List<String>, modifier: Modifier = Modifier) {
-    if (state.teams.isEmpty() && !state.showsRounds) return
+    if (state.teams.isEmpty() && !state.rounds.isScrollable) return
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val hairline = MaterialTheme.colorScheme.outlineVariant
-    Row(
-        modifier
-            .fillMaxWidth()
-            .drawBehind { drawLine(hairline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
-            .padding(start = Spacing.Screen),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    RoundsBarRow(modifier) {
         if (state.teams.isNotEmpty()) {
             TeamFilterChip(state.followed, noneLabel = "Follow", onClick = { sheetOpen = true })
             Spacer(Modifier.width(8.dp))
         }
-        if (state.showsRounds) RoundTabs(state, Modifier.weight(1f))
+        if (state.rounds.isScrollable) RoundTabs(state.rounds, Modifier.weight(1f))
     }
     if (sheetOpen) {
         TeamPickerSheet(
@@ -87,8 +81,29 @@ internal fun BracketBar(state: BracketState, favoriteNames: List<String>, modifi
     }
 }
 
+/** The same tabs over a Swiss stage. */
 @Composable
-private fun RoundTabs(state: BracketState, modifier: Modifier = Modifier) {
+internal fun SwissBar(rounds: RoundsState, modifier: Modifier = Modifier) {
+    if (rounds.isScrollable) RoundsBarRow(modifier) { RoundTabs(rounds, Modifier.weight(1f)) }
+}
+
+/** Opaque, since the cards scroll under it, and closed by a hairline. */
+@Composable
+private fun RoundsBarRow(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    val hairline = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind { drawLine(hairline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx()) }
+            .padding(start = Spacing.Screen),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun RoundTabs(state: RoundsState, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     val lefts = remember(state.labels) { mutableStateMapOf<Int, Int>() }
@@ -103,7 +118,7 @@ private fun RoundTabs(state: BracketState, modifier: Modifier = Modifier) {
             Box(
                 Modifier
                     .onPlaced { lefts[index] = it.positionInParent().x.toInt() }
-                    .selectable(selected = selected, role = Role.Tab, onClick = { scope.launch { state.goToRound(index) } })
+                    .selectable(selected = selected, role = Role.Tab, onClick = { scope.launch { state.goTo(index) } })
                     .drawBehind {
                         if (selected) {
                             val line = 3.dp.toPx()

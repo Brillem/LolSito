@@ -22,12 +22,14 @@ fun roundLabels(columns: List<BracketColumn>): List<String> = columns.mapIndexed
 private val BRACKET_ROUND = Regex("""(Upper|Lower|Loser's|Losers) Bracket\s*-\s*(.+)""", RegexOption.IGNORE_CASE)
 
 /** The column a bracket opens on: the one being played, else the first with a match to play, else the last. */
-fun currentRound(columns: List<BracketColumn>): Int {
-    fun firstWith(test: (MatchState) -> Boolean) =
-        columns.indexOfFirst { column -> column.matches.any { test(it.sectionMatch.state) } }.takeIf { it >= 0 }
-    return firstWith { it == MatchState.IN_PROGRESS }
-        ?: firstWith { it == MatchState.UNSTARTED }
-        ?: columns.lastIndex.coerceAtLeast(0)
+fun currentRound(columns: List<BracketColumn>): Int = currentOf(columns.map { it.matches })
+
+/** The round a Swiss stage opens on, by the same rule. */
+fun currentSwissRound(rounds: List<SwissColumn>): Int = currentOf(rounds.map { it.matches })
+
+private fun currentOf(rounds: List<List<StandingsRow.MatchRow>>): Int {
+    fun firstWith(state: MatchState) = rounds.indexOfFirst { round -> round.any { it.sectionMatch.state == state } }.takeIf { it >= 0 }
+    return firstWith(MatchState.IN_PROGRESS) ?: firstWith(MatchState.UNSTARTED) ?: rounds.lastIndex.coerceAtLeast(0)
 }
 
 /** The teams of a bracket, each once in the order they enter it, the favorites first; "TBD" slots are left out. */

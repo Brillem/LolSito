@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -268,33 +267,43 @@ fun StandingsList(
         val brackets = shown.filterIsInstance<StandingsRow.BracketRow>().associate { row ->
             key(row.key) { row.key to rememberBracketState(row, viewport, noSpoilers, favoriteNames) }
         }
+        val swissRounds = shown.filterIsInstance<StandingsRow.SwissRow>().associate { row ->
+            key(row.key) { row.key to rememberSwissRounds(row, viewport, noSpoilers) }
+        }
         val followed = brackets.values.firstOrNull { it.followed != null }
         LazyColumn(
             Modifier.fillMaxSize(),
             // The bar floats over the end of the list, so the list leaves its height free.
             contentPadding = followed?.let { PaddingValues(bottom = with(LocalDensity.current) { it.barHeight.toDp() }) } ?: ListEndPadding,
         ) {
-            itemsIndexed(shown, key = { _, row -> row.key }) { index, row ->
+            shown.forEachIndexed { index, row ->
                 when (row) {
-                    is StandingsRow.StageHeader -> SectionTitle(row.name)
-                    is StandingsRow.SectionHeader -> GroupLabel(row.name, color = MaterialTheme.colorScheme.inversePrimary)
-                    is StandingsRow.TableHeader -> TableHeader()
-                    is StandingsRow.RankingRow -> RankingRow(
-                        row,
-                        onTeamClick,
-                        favorite = row.isFavorite(favoriteNames),
-                        // The table ends where the next row is not another ranking.
-                        last = shown.getOrNull(index + 1) !is StandingsRow.RankingRow,
-                    )
-                    is StandingsRow.EmptySection -> InfoText("No standings for this section yet")
-                    is StandingsRow.MatchRow -> SectionMatchRow(
-                        row,
-                        onClick = { onMatchClick(row.sectionMatch.match.id) },
-                        noSpoilers = noSpoilers,
-                        favoriteNames = favoriteNames,
-                    )
-                    is StandingsRow.BracketRow -> BracketView(row, brackets.getValue(row.key), onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
-                    is StandingsRow.SwissRow -> SwissView(row, onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+                    is StandingsRow.BracketRow -> stickyHeader(key = "rounds:${row.key}") { BracketBar(brackets.getValue(row.key), favoriteNames) }
+                    is StandingsRow.SwissRow -> stickyHeader(key = "rounds:${row.key}") { SwissBar(swissRounds.getValue(row.key)) }
+                    else -> Unit
+                }
+                item(key = row.key) {
+                    when (row) {
+                        is StandingsRow.StageHeader -> SectionTitle(row.name)
+                        is StandingsRow.SectionHeader -> GroupLabel(row.name, color = MaterialTheme.colorScheme.inversePrimary)
+                        is StandingsRow.TableHeader -> TableHeader()
+                        is StandingsRow.RankingRow -> RankingRow(
+                            row,
+                            onTeamClick,
+                            favorite = row.isFavorite(favoriteNames),
+                            // The table ends where the next row is not another ranking.
+                            last = shown.getOrNull(index + 1) !is StandingsRow.RankingRow,
+                        )
+                        is StandingsRow.EmptySection -> InfoText("No standings for this section yet")
+                        is StandingsRow.MatchRow -> SectionMatchRow(
+                            row,
+                            onClick = { onMatchClick(row.sectionMatch.match.id) },
+                            noSpoilers = noSpoilers,
+                            favoriteNames = favoriteNames,
+                        )
+                        is StandingsRow.BracketRow -> BracketView(row, brackets.getValue(row.key), onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+                        is StandingsRow.SwissRow -> SwissView(row, swissRounds.getValue(row.key), onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+                    }
                 }
             }
         }

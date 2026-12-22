@@ -403,7 +403,7 @@ private fun LazyListScope.dayRows(
     onMatchClick: (String) -> Unit,
 ) {
     days.forEach { day ->
-        item(key = day.headerKey) { DayHeader(day.date) }
+        item(key = day.headerKey) { DayHeader(day.date, zoneId) }
         itemsIndexed(day.events, key = { index, _ -> day.keys[index] }) { _, event ->
             EventRow(
                 event,

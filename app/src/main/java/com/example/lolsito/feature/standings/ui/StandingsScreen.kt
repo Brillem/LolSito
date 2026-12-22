@@ -3,14 +3,13 @@ package com.example.lolsito.feature.standings.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,22 +28,24 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,20 +65,24 @@ import com.example.lolsito.core.ui.DropdownPicker
 import com.example.lolsito.core.ui.GroupLabel
 import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.InlineError
-import com.example.lolsito.core.ui.LiveBadge
+import com.example.lolsito.core.ui.ListEndPadding
 import com.example.lolsito.core.ui.LoadStatus
 import com.example.lolsito.core.ui.LoadStatusView
 import com.example.lolsito.core.ui.MatchCard
 import com.example.lolsito.core.ui.PickerRow
 import com.example.lolsito.core.ui.PickerSheet
+import com.example.lolsito.core.ui.ScorePlate
 import com.example.lolsito.core.ui.SectionTitle
+import com.example.lolsito.core.ui.SegmentedToggle
 import com.example.lolsito.core.ui.Shapes
 import com.example.lolsito.core.ui.SkeletonBlock
 import com.example.lolsito.core.ui.SkeletonScreen
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.TeamLogo
-import com.example.lolsito.feature.schedule.ui.StarIcon
-import com.example.lolsito.feature.schedule.ui.TeamCell
+import com.example.lolsito.core.ui.matchDescription
+import com.example.lolsito.feature.schedule.ui.FavoriteStar
+import com.example.lolsito.feature.schedule.ui.MatchCaption
+import com.example.lolsito.feature.schedule.ui.MatchScoreboard
 import com.example.lolsito.feature.schedule.ui.dayRows
 import com.example.lolsito.feature.standings.domain.StageTab
 import com.example.lolsito.feature.standings.domain.TeamOption
@@ -187,18 +192,20 @@ fun StandingsContent(
             state.tournamentsStatus,
             "No tournaments for this league",
             onRetryTournaments,
+            emptyHint = "Pick another league above.",
             loading = { StandingsSkeleton() },
         ) {
             LoadStatusView(
                 state.standingsStatus,
                 "No standings for this tournament yet",
                 onRetryStandings,
+                emptyHint = "They appear once the tournament is drawn.",
                 loading = { StandingsSkeleton() },
             ) {
                 val showsSelector = state.stageTabs.size > 1
                 Column(Modifier.fillMaxSize()) {
                     if (showsSelector) StageSelector(state.stageTabs, state.selectedStageKey, onSelectStage)
-                    if (state.canShowMatches) StageViewToggle(state.stageView, onSelectStageView)
+                    if (state.canShowMatches) SegmentedToggle(StageView.entries, state.stageView, { it.label }, onSelectStageView)
                     PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
                         if (state.canShowMatches && state.stageView == StageView.MATCHES) {
                             StageMatchesList(state, onMatchClick, onSelectTeamFilter, onRetryMatches)
@@ -229,7 +236,7 @@ private fun StandingsSkeleton(modifier: Modifier = Modifier, rows: Int = 8) {
                 Modifier.padding(start = Spacing.Screen, top = 16.dp, bottom = 8.dp).size(width = 140.dp, height = 20.dp),
             )
             repeat(rows) {
-                SkeletonBlock(Modifier.padding(horizontal = Spacing.Screen, vertical = 2.dp).fillMaxWidth().height(44.dp))
+                SkeletonBlock(Modifier.padding(horizontal = Spacing.Screen, vertical = 2.dp).fillMaxWidth().height(52.dp))
             }
         }
     }
@@ -300,21 +307,6 @@ private fun StageSelector(tabs: List<StageTab>, selectedKey: String?, onSelect: 
     }
 }
 
-/** Table | Matches of a ranked stage, the same segmented buttons as the Items/Stats toggle of a game. */
-@Composable
-private fun StageViewToggle(view: StageView, onViewChange: (StageView) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp)) {
-        StageView.entries.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == view,
-                onClick = { onViewChange(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, StageView.entries.size),
-                label = { Text(option.label) },
-            )
-        }
-    }
-}
-
 /**
  * The matches of a ranked stage by day, with Schedule's cards: tapping one opens it, no-spoilers and favorite
  * stars apply as in Schedule, and a match being played shows LIVE. Above them, the team filter chip and the
@@ -328,7 +320,7 @@ private fun StageMatchesList(
     onRetry: () -> Unit,
 ) {
     LoadStatusView(state.matchesStatus, "No matches for this stage", onRetry) {
-        var sheetOpen by remember { mutableStateOf(false) }
+        var sheetOpen by rememberSaveable { mutableStateOf(false) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
             item(key = "team-filter") {
                 Row(
@@ -414,16 +406,17 @@ private fun TableHeader() {
     ) {
         val style = LabelText.Overline
         val color = MaterialTheme.colorScheme.onSurfaceVariant
-        Text("#", style = style, color = color, modifier = Modifier.width(POSITION_WIDTH))
+        Text("#", style = style, color = color, modifier = Modifier.widthIn(min = POSITION_WIDTH))
         Text("TEAM", style = style, color = color, modifier = Modifier.weight(1f))
-        Text("W-L", style = style, color = color, textAlign = TextAlign.End, modifier = Modifier.width(RECORD_WIDTH))
+        Text("W-L", style = style, color = color, textAlign = TextAlign.End, modifier = Modifier.widthIn(min = RECORD_WIDTH))
     }
 }
 
 /**
  * One row of a ranking table, on the same surface as the header above it; [last] rounds its bottom
  * corners to close the table. Opens the team profile on tap, unless the team has nothing to open: see
- * [StandingsRow.RankingRow.teamId]. [favorite] draws the star next to the team's code.
+ * [StandingsRow.RankingRow.teamId]. [favorite] draws the star next to the team's code. A hairline parts it from the
+ * row above.
  */
 @Composable
 fun RankingRow(
@@ -435,14 +428,22 @@ fun RankingRow(
 ) {
     val team = row.ranking.team
     val teamId = row.teamId
+    val hairline = MaterialTheme.colorScheme.outlineVariant
+    val description = row.description(favorite)
     Row(
         modifier
             .fillMaxWidth()
             .padding(horizontal = Spacing.Screen)
             .clip(if (last) TABLE_BOTTOM_SHAPE else RectangleShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .then(if (teamId != null) Modifier.clickable { onTeamClick(teamId) } else Modifier)
-            .padding(start = Spacing.CardPadding, end = Spacing.CardPadding, top = 8.dp, bottom = if (last) 12.dp else 8.dp),
+            .then(if (teamId != null) Modifier.clickable(role = Role.Button) { onTeamClick(teamId) } else Modifier)
+            .clearAndSetSemantics { contentDescription = description }
+            .drawBehind {
+                val inset = Spacing.CardPadding.toPx()
+                drawLine(hairline, Offset(inset, 0f), Offset(size.width - inset, 0f), strokeWidth = 1.dp.toPx())
+            }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Spacing.CardPadding, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -450,10 +451,10 @@ fun RankingRow(
             style = LabelText.Number,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(POSITION_WIDTH),
+            modifier = Modifier.widthIn(min = POSITION_WIDTH),
         )
-        TeamLogo(team.imageUrl, contentDescription = team.name)
-        Spacer(Modifier.width(10.dp))
+        TeamLogo(team.imageUrl, contentDescription = null, size = 32.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -477,23 +478,12 @@ fun RankingRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(row.record, style = LabelText.Number, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(RECORD_WIDTH))
+        Text(row.record, style = LabelText.Number, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.widthIn(min = RECORD_WIDTH))
     }
 }
 
-/** The star Schedule draws next to a favorite team, at the same size and color. */
-@Composable
-internal fun FavoriteStar(modifier: Modifier = Modifier) {
-    Icon(
-        imageVector = StarIcon,
-        contentDescription = "Favorite",
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = modifier.size(12.dp),
-    )
-}
-
 /**
- * Scoreboard card like Schedule's: first team, result, second team, with the LIVE badge under the result
+ * Scoreboard card like Schedule's: first team, result, second team, outlined and with the LIVE badge under the result
  * of a match being played. Undecided (TBD) matches are not clickable: see [StandingsRow.MatchRow.isNavigable].
  */
 @Composable
@@ -504,33 +494,23 @@ fun SectionMatchRow(
     noSpoilers: Boolean = false,
     favoriteNames: List<String> = emptyList(),
 ) {
-    val teams = row.sectionMatch.match.teams
+    val teams = row.sectionMatch.match.teams.takeIf { row.hasBothTeams }.orEmpty()
     val result = row.displayedResult(noSpoilers)
     val score = result.score
-    MatchCard(modifier, onClick = if (row.isNavigable) onClick else null) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (row.hasBothTeams) TeamCell(teams[0], result.emphasisFor(0), favorite = row.isFavorite(0, favoriteNames))
-            }
-            Column(
-                Modifier.widthIn(min = 72.dp).padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+    val description = row.description(noSpoilers, favoriteNames)
+    MatchCard(modifier, onClick = if (row.isNavigable) onClick else null, live = row.isLive) {
+        Column(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            MatchScoreboard(teams, result, favorites = teams.indices.map { row.isFavorite(it, favoriteNames) }) {
                 when {
-                    !row.hasBothTeams -> Text("TBD", style = LabelText.Score)
-                    score != null -> Text(score, style = LabelText.Score)
-                    else -> Text("vs", style = LabelText.Time, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (row.isLive) {
-                    Spacer(Modifier.height(2.dp))
-                    LiveBadge()
+                    teams.isEmpty() -> ScorePlate("TBD")
+                    score != null -> ScorePlate(score)
+                    else -> ScorePlate("vs", style = LabelText.Time, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (row.hasBothTeams) {
-                    TeamCell(teams[1], result.emphasisFor(1), mirrored = true, favorite = row.isFavorite(1, favoriteNames))
-                }
-            }
+            MatchCaption(caption = "", live = row.isLive)
         }
     }
 }
@@ -637,6 +617,3 @@ private fun StandingsLeaguesErrorPreview() {
         )
     }
 }
-
-/** Space after the last card of a list, so it does not run into the bottom bar. */
-private val ListEndPadding = PaddingValues(bottom = Spacing.Screen)

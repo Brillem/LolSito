@@ -12,7 +12,7 @@ An Android app to follow League of Legends esports: the schedule, live matches, 
 ## Features
 
 - **Schedule**: live, upcoming and finished matches, filtered by league or by your favorite teams, plus upcoming tournaments.
-- **Tournaments**: each stage on its own, with ranking tables, regular-stage matches with a team filter, Swiss stages and elimination brackets.
+- **Tournaments**: each stage on its own, with ranking tables, regular-stage matches with a team filter, Swiss stages and elimination brackets where you can jump between rounds or follow one team.
 - **Teams**: search teams and players. A team profile shows its next match, recent form, recent tournaments with how far it got, its matches and its roster by role.
 - **Matches**: the games of a series with links to the VODs, and per-game items, stats and gold difference.
 - **Reminders**: a notification when a favorite team's match starts, or for any upcoming match you mark with "Remind me".

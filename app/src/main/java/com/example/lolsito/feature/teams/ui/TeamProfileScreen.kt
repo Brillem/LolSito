@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -231,22 +232,28 @@ private fun TournamentRow(tournament: RecentTournament, onClick: () -> Unit) {
                 TeamLogo(tournament.leagueImageUrl, contentDescription = null, size = 32.dp)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(
-                tournament.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (tournament.result != null) {
-                Spacer(Modifier.width(8.dp))
+            // The result goes under the name when both do not fit on a line.
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    tournament.result,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (tournament.result == RESULT_CHAMPION) FontWeight.Bold else null,
-                    color = if (tournament.result == RESULT_CHAMPION) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    tournament.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
+                if (tournament.result != null) {
+                    val champion = tournament.result == RESULT_CHAMPION
+                    Text(
+                        tournament.result,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (champion) FontWeight.Bold else null,
+                        color = if (champion) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             RowChevron()
         }

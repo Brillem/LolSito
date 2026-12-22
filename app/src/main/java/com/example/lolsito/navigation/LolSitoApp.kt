@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -518,11 +519,18 @@ private fun AppNavigationRail(isSelected: (TopLevelDestination) -> Boolean, onSe
     }
 }
 
-/** On one line: with large text "Tournaments" would break in two. */
+/**
+ * On one line, growing with the user's font size only while "Tournaments" fits in a third of a phone; the icon and
+ * the screen reader still name the tab beyond that.
+ */
 @Composable
 private fun DestinationLabel(destination: TopLevelDestination) {
-    Text(destination.label, maxLines = 1, softWrap = false)
+    val style = LocalTextStyle.current
+    val shrink = (MAX_LABEL_FONT_SCALE / LocalDensity.current.fontScale).coerceAtMost(1f)
+    Text(destination.label, style = style, fontSize = style.fontSize * shrink, maxLines = 1, softWrap = false)
 }
+
+private const val MAX_LABEL_FONT_SCALE = 1.5f
 
 /**
  * Pushes [route] (match detail, game stats) from [from] on the current tab's back stack. A double tap

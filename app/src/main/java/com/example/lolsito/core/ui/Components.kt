@@ -219,7 +219,7 @@ fun <T> DropdownPicker(
                 Text(
                     label,
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )

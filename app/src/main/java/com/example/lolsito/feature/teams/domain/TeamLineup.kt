@@ -52,19 +52,27 @@ suspend fun findLineup(matchIds: List<String>, fetch: suspend (String) -> Set<St
     return null
 }
 
-/** The roster split in two: [starters] in role order, then [rest] grouped by role as in the roster. */
+/**
+ * The roster split in two: [starters] in role order (more than one per role when it is not known who starts),
+ * then [rest] grouped by role as in the roster.
+ */
 data class RosterSplit(val starters: List<Player>, val rest: List<RoleGroup>)
 
 /**
- * Splits [roster] by the player ids in [lineup]. Lineup ids that are not in the roster are ignored.
- * Null when no roster player is in the lineup, so the roster stays as it is.
+ * Splits [roster] by the player ids in [lineup]. A role with nobody from the lineup (its starter left the team
+ * since that game) takes every current player of the role, as nothing tells which one starts. Players without a
+ * known role never fill one. Null when no roster player is in the lineup, so the roster stays as it is.
  */
 fun splitRoster(roster: List<RoleGroup>, lineup: Set<String>): RosterSplit? {
-    fun Player.starts() = id != null && id in lineup
-    val starters = roster.flatMap { group -> group.players.filter { it.starts() } }
-    if (starters.isEmpty()) return null
-    val rest = roster.mapNotNull { group ->
-        group.players.filterNot { it.starts() }.takeIf { it.isNotEmpty() }?.let { RoleGroup(group.role, it) }
+    fun Player.played() = id != null && id in lineup
+    if (roster.none { group -> group.players.any { it.played() } }) return null
+    val starters = mutableListOf<Player>()
+    val rest = mutableListOf<RoleGroup>()
+    for (group in roster) {
+        val (played, others) = group.players.partition { it.played() }
+        val openRole = played.isEmpty() && group.role != PlayerRole.OTHER
+        starters += if (openRole) others else played
+        if (!openRole && others.isNotEmpty()) rest += RoleGroup(group.role, others)
     }
     return RosterSplit(starters, rest)
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -28,20 +29,23 @@ import kotlin.math.abs
 /** Smallest gold range either side of the centre line, so an even game does not look like a swing. */
 private const val MIN_GOLD_SCALE = 1000
 
+/** The room of the lines, above the minute marks. */
+private val PLOT_HEIGHT = 120.dp
+
 /** Minute mark spacings to choose from, smallest first; the chart uses the first that gives at most [MAX_MINUTE_MARKS]. */
 private val MINUTE_MARK_STEPS = listOf(5, 10, 15, 20, 30)
 private const val MAX_MINUTE_MARKS = 6
 
 /**
  * Gold difference over game time: above the centre line the blue side leads, below it the red side.
- * Minute marks run along the bottom. The chart sits in a card under its own heading. Draws nothing with
- * fewer than two [points].
+ * Minute marks run along the bottom. The chart sits in a card under its own heading, and a screen reader gets
+ * [description] for it. Draws nothing with fewer than two [points].
  */
 @Composable
-fun GoldDifferenceChart(points: List<GoldPoint>, blueColor: Color, redColor: Color, modifier: Modifier = Modifier) {
+fun GoldDifferenceChart(points: List<GoldPoint>, blueColor: Color, redColor: Color, description: String, modifier: Modifier = Modifier) {
     if (points.size < 2) return
     val textMeasurer = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
     val axisColor = MaterialTheme.colorScheme.outlineVariant
     val scale = maxOf(points.maxOf { abs(it.difference) }, MIN_GOLD_SCALE)
     val totalSeconds = points.last().gameTime.seconds.coerceAtLeast(1)
@@ -54,8 +58,9 @@ fun GoldDifferenceChart(points: List<GoldPoint>, blueColor: Color, redColor: Col
             Canvas(
                 Modifier
                     .fillMaxWidth()
-                    .height(136.dp)
-                    .semantics { contentDescription = "Gold difference over the game, blue side above, red side below" },
+                    // Larger text takes its room from below the lines, not from them.
+                    .height(PLOT_HEIGHT + with(LocalDensity.current) { labelStyle.lineHeight.toDp() })
+                    .semantics { contentDescription = description },
             ) {
                 val minuteLabelHeight = textMeasurer.measure("0", labelStyle).size.height.toFloat()
                 val chartHeight = size.height - minuteLabelHeight - 4.dp.toPx()

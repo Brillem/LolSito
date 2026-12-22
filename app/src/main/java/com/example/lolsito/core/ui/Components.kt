@@ -1,5 +1,8 @@
 package com.example.lolsito.core.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,7 +88,9 @@ fun AppCard(
 
 /**
  * The top bar of a pushed screen: a back arrow, the [title] and optional [actions]. It sits on the
- * black background, and adds no system bar insets because the app Scaffold already applies them.
+ * black background, and adds no system bar insets because the app Scaffold already applies them. A screen whose
+ * content opens with its own title hides this one with [showTitle] until that scrolls away, and one with a header
+ * glow lets it through with a transparent [containerColor].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,17 +98,23 @@ fun AppTopBar(
     title: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    containerColor: Color = MaterialTheme.colorScheme.background,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = {
+            AnimatedVisibility(showTitle, enter = fadeIn(), exit = fadeOut()) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
+            }
+        },
         modifier = modifier,
         windowInsets = WindowInsets(0),
         navigationIcon = {
             IconButton(onClick = onBack) { Icon(BackIcon, contentDescription = "Back") }
         },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = containerColor),
     )
 }
 
@@ -329,6 +340,17 @@ fun PickerRow(
             )
         }
     }
+}
+
+/** The chevron closing a row that opens something; decorative, since the row itself is announced as a button. */
+@Composable
+fun RowChevron(modifier: Modifier = Modifier) {
+    Icon(
+        ChevronRightIcon,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(start = 4.dp).size(20.dp),
+    )
 }
 
 /** Material "keyboard arrow down" chevron. Drawn here because the project has no icon library. */

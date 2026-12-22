@@ -37,6 +37,13 @@ fun LoadingView(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
+/**
+ * What a pull to refresh does over [status]: after an error it is the same as Retry, since there is nothing on screen
+ * to refresh in place.
+ */
+fun refreshActionFor(status: LoadStatus, onRetry: () -> Unit, onRefresh: () -> Unit): () -> Unit =
+    if (status is LoadStatus.Error) onRetry else onRefresh
+
 /** What stands in for content when there is none: an [icon] over the [message] and, when given, a [hint] of what to do. */
 @Composable
 fun MessageView(message: String, modifier: Modifier = Modifier, hint: String? = null, icon: ImageVector = EmptyIcon) {

@@ -1,5 +1,6 @@
 package com.example.lolsito.feature.game.ui
 
+import com.example.lolsito.core.error.swallowFailure
 import com.example.lolsito.core.error.toUserMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,11 +25,14 @@ data class GameStatsUiState(
     val stats: GameStats? = null,
     /** Gold difference so far; null while it loads, when it failed, or without [stats]. */
     val goldHistory: GoldHistory? = null,
+    /** A pull to refresh is running; what is shown stays as it is meanwhile. */
+    val isRefreshing: Boolean = false,
 )
 
 /**
  * Loads the latest stats of one game; [retry] loads them again. While the game is not finished,
- * [pollWhileVisible] reloads them every [GAME_STATS_POLL_INTERVAL] and stops once it is.
+ * [pollWhileVisible] reloads them every [GAME_STATS_POLL_INTERVAL] and stops once it is. [refresh] (pull to refresh)
+ * reloads them at once, finished or not.
  */
 class GameStatsViewModel(
     private val gameId: String,
@@ -50,14 +54,41 @@ class GameStatsViewModel(
      * Keeps live stats fresh. The screen runs it only while visible, so leaving the screen cancels it.
      * A refresh that fails, or finds no frames, leaves the stats as they were, and one without details
      * keeps the last details; an initial load that is still running, empty, failed or finished is never
-     * polled, and [retry] pauses polling until its own load ends.
+     * polled, and [retry] and [refresh] pause polling until their own load ends.
      */
     suspend fun pollWhileVisible() {
-        val live = uiState.map { it.status == LoadStatus.Content && it.stats?.isFinished == false }
-        pollWhile(GAME_STATS_POLL_INTERVAL, live) { refresh() }
+        val live = uiState.map { it.status == LoadStatus.Content && it.stats?.isFinished == false && !it.isRefreshing }
+        pollWhile(GAME_STATS_POLL_INTERVAL, live) { reload() }
     }
 
-    private suspend fun refresh() {
+    /**
+     * Loads the stats again while the shown ones, or the empty state, stay; a failure leaves them. Does nothing
+     * while a load is running or after the first one failed, which is for [retry].
+     */
+    fun refresh() {
+        val state = _uiState.value
+        if (state.status != LoadStatus.Content && state.status != LoadStatus.Empty) return
+        if (state.isRefreshing) return
+        loadJob?.cancel() // Only the gold history can still be loading: it is asked for again below.
+        _uiState.update { it.copy(isRefreshing = true) }
+        loadJob = viewModelScope.launch {
+            try {
+                if (state.status == LoadStatus.Content) {
+                    swallowFailure { reload() }
+                } else {
+                    swallowFailure { repository.getGameStats(gameId) }?.let { stats ->
+                        _uiState.update { GameStatsUiState(LoadStatus.Content, stats, isRefreshing = true) }
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(isRefreshing = false) }
+            }
+            val shown = _uiState.value
+            if (shown.goldHistory == null) shown.stats?.let { loadGoldHistory(it) }
+        }
+    }
+
+    private suspend fun reload() {
         val stats = repository.getGameStats(gameId) ?: return
         // Only replace content: a reload started meanwhile owns the state.
         // Details are secondary: a refresh that came back without them keeps the last ones.
@@ -66,7 +97,7 @@ class GameStatsViewModel(
             if (it.status != LoadStatus.Content) it
             else {
                 val next = it.stats?.let(stats::keepingDetailsFrom) ?: stats
-                GameStatsUiState(LoadStatus.Content, next, it.goldHistory?.including(next))
+                it.copy(stats = next, goldHistory = it.goldHistory?.including(next))
             }
         }
     }

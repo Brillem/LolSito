@@ -1,5 +1,6 @@
 package com.example.lolsito.feature.teams.ui
 
+import com.example.lolsito.core.error.swallowFailure
 import com.example.lolsito.core.error.toUserMessage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,7 @@ import com.example.lolsito.feature.match.domain.recentForm
 import com.example.lolsito.feature.reminders.domain.ReminderSyncTrigger
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
+import com.example.lolsito.feature.schedule.domain.SchedulePage
 import com.example.lolsito.feature.schedule.domain.ScheduleRepository
 import com.example.lolsito.feature.schedule.domain.mergeEvents
 import com.example.lolsito.feature.standings.domain.StandingsRepository
@@ -88,6 +90,8 @@ data class TeamProfileUiState(
      * known, and for good when there are none or the requests fail.
      */
     val recentTournaments: List<RecentTournament> = emptyList(),
+    /** A pull to refresh is reloading the profile; everything shown stays as it is meanwhile. */
+    val isRefreshing: Boolean = false,
     val zoneId: ZoneId = ZoneOffset.UTC,
 )
 
@@ -120,6 +124,9 @@ data class TeamProfileUiState(
  * tournament in progress shows its result.
  *
  * The recent form and the next match come from the same events as the match lists, with no extra request.
+ *
+ * [refresh] (pull to refresh) loads all of it again, back to the first page of matches, while what is shown stays;
+ * whatever fails stays as it was.
  */
 class TeamProfileViewModel(
     private val teamId: String,
@@ -193,12 +200,46 @@ class TeamProfileViewModel(
         }
     }
 
-    private fun load() {
-        loadJob?.cancel()
+    /** Does nothing until the profile is known ([retry] is for that) or while a load is running. */
+    fun refresh() {
+        if (_uiState.value.profile == null || loadJob?.isActive == true) return
+        cancelSecondaryJobs()
+        _uiState.update { it.copy(isRefreshing = true, isLoadingOlder = false) }
+        loadJob = viewModelScope.launch {
+            try {
+                val noSpoilers = readNoSpoilers()
+                val profile = swallowFailure { teamsRepository.getTeam(teamId) } ?: return@launch
+                _uiState.update { it.copy(noSpoilers = noSpoilers, profile = profile) }
+                loadStanding(profile)
+                loadRecentTournaments(profile, noSpoilers)
+                val filter = teamScheduleLeagueIds(resolveHomeLeagueId(profile) ?: originLeagueId)
+                val page = swallowFailure { scheduleRepository.getSchedule(filter, pageToken = null) } ?: return@launch
+                showFirstPage(profile, filter, page)
+            } finally {
+                _uiState.update { it.copy(isRefreshing = false) }
+            }
+        }
+    }
+
+    private fun cancelSecondaryJobs() {
         pagingJob?.cancel()
         lineupJob?.cancel()
         standingJob?.cancel()
         tournamentsJob?.cancel()
+    }
+
+    private fun showFirstPage(profile: TeamProfile, filter: List<String>, page: SchedulePage) {
+        leagueIds = filter
+        events = mergeEvents(emptyList(), page.events.filter { it.isPlayedBy(profile.name) })
+        olderToken = page.olderToken
+        _uiState.update { it.copy(olderError = null) }
+        publishMatches(profile)
+        loadLineup(profile)
+    }
+
+    private fun load() {
+        loadJob?.cancel()
+        cancelSecondaryJobs()
         events = emptyList()
         olderToken = null
         _uiState.update {
@@ -224,12 +265,8 @@ class TeamProfileViewModel(
             loadStanding(profile)
             loadRecentTournaments(profile, noSpoilers)
             try {
-                leagueIds = teamScheduleLeagueIds(resolveHomeLeagueId(profile) ?: originLeagueId)
-                val page = scheduleRepository.getSchedule(leagueIds, pageToken = null)
-                events = mergeEvents(emptyList(), page.events.filter { it.isPlayedBy(profile.name) })
-                olderToken = page.olderToken
-                publishMatches(profile)
-                loadLineup(profile)
+                val filter = teamScheduleLeagueIds(resolveHomeLeagueId(profile) ?: originLeagueId)
+                showFirstPage(profile, filter, scheduleRepository.getSchedule(filter, pageToken = null))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -76,7 +76,6 @@ import com.example.lolsito.core.model.Team
 import com.example.lolsito.core.model.TeamEmphasis
 import com.example.lolsito.core.ui.AppCard
 import com.example.lolsito.core.ui.ChevronDownIcon
-import com.example.lolsito.core.ui.ChevronRightIcon
 import com.example.lolsito.core.ui.GearIcon
 import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.LOSER_ALPHA
@@ -84,6 +83,7 @@ import com.example.lolsito.core.ui.ListEndPadding
 import com.example.lolsito.core.ui.LoadStatus
 import com.example.lolsito.core.ui.LiveBadge
 import com.example.lolsito.core.ui.MatchCard
+import com.example.lolsito.core.ui.RowChevron
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.LoadStatusView
 import com.example.lolsito.core.ui.MessageView
@@ -94,6 +94,7 @@ import com.example.lolsito.core.ui.SectionTitle
 import com.example.lolsito.core.ui.TeamLogo
 import com.example.lolsito.core.ui.WhileStarted
 import com.example.lolsito.core.ui.matchDescription
+import com.example.lolsito.core.ui.refreshActionFor
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
 import com.example.lolsito.feature.schedule.domain.isFavoriteIn
@@ -191,7 +192,11 @@ fun ScheduleContent(
                 Icon(GearIcon, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refreshActionFor(state.status, onRetry, onRefresh),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             if (state.liveOnly) {
                 // The toggle replaces the page, so the schedule's own loading, error and empty states do not apply.
                 LiveOnlyList(state, onMatchClick)
@@ -511,8 +516,7 @@ private fun UpcomingTournamentRow(tournament: UpcomingTournament, zoneId: ZoneId
                     )
                 }
             }
-            Spacer(Modifier.width(4.dp))
-            Icon(ChevronRightIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            RowChevron()
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,19 +24,25 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -47,19 +54,23 @@ import com.example.lolsito.core.model.League
 import com.example.lolsito.core.preferences.FavoriteTeam
 import com.example.lolsito.core.ui.AppCard
 import com.example.lolsito.core.ui.DropdownPicker
-import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.InlineError
+import com.example.lolsito.core.ui.ListEndPadding
 import com.example.lolsito.core.ui.LoadStatus
 import com.example.lolsito.core.ui.LoadStatusView
+import com.example.lolsito.core.ui.MessageView
+import com.example.lolsito.core.ui.RowChevron
 import com.example.lolsito.core.ui.SearchField
+import com.example.lolsito.core.ui.SearchIcon
 import com.example.lolsito.core.ui.SectionTitle
 import com.example.lolsito.core.ui.Shapes
 import com.example.lolsito.core.ui.SkeletonBlock
 import com.example.lolsito.core.ui.SkeletonScreen
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.TeamLogo
+import com.example.lolsito.core.ui.refreshActionFor
 import com.example.lolsito.core.ui.rememberTeamAccent
-import com.example.lolsito.feature.teams.domain.DirectoryTeam
+import com.example.lolsito.feature.schedule.ui.FavoriteStar
 import com.example.lolsito.feature.teams.domain.PlayerHit
 import com.example.lolsito.feature.teams.domain.TeamSearchResults
 import com.example.lolsito.feature.teams.domain.TeamSummary
@@ -108,12 +119,14 @@ fun TeamsScreen(
         onToggleReminders = onToggleReminders,
         onQueryChange = viewModel::onQueryChange,
         onRetrySearch = viewModel::retrySearch,
+        onRefresh = viewModel::refresh,
         modifier = modifier,
     )
     // Going back while searching clears the search first.
     BackHandler(enabled = state.isSearching) { viewModel.clearQuery() }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeamsContent(
     state: TeamsUiState,
@@ -126,6 +139,8 @@ fun TeamsContent(
     onToggleReminders: () -> Unit = {},
     onQueryChange: (String) -> Unit = {},
     onRetrySearch: () -> Unit = {},
+    /** Pull to refresh on the teams of the league. */
+    onRefresh: () -> Unit = {},
 ) {
     Column(modifier.fillMaxSize()) {
         SearchField(
@@ -157,9 +172,24 @@ fun TeamsContent(
         if (state.leaguesStatus is LoadStatus.Error) {
             InlineError("Couldn't load leagues", onRetryLeagues)
         }
-        LoadStatusView(state.status, "No teams for this league right now", onRetry, loading = { TeamListSkeleton() }) {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(state.teams, key = { it.id }) { team -> TeamRow(team, onClick = { onTeamClick(team.id) }) }
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refreshActionFor(state.status, onRetry, onRefresh),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            LoadStatusView(
+                state.status,
+                "No teams for this league right now",
+                onRetry,
+                emptyHint = "Pick another league above.",
+                loading = { TeamListSkeleton() },
+            ) {
+                val favoriteIds = remember(state.favorites) { state.favorites.mapTo(HashSet()) { it.id } }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
+                    items(state.teams, key = { it.id }) { team ->
+                        TeamRow(team.imageUrl, team.name, team.code, favorite = team.id in favoriteIds, onClick = { onTeamClick(team.id) })
+                    }
+                }
             }
         }
     }
@@ -171,13 +201,20 @@ private fun SearchResultsView(state: TeamsUiState, onRetry: () -> Unit, onResult
     LoadStatusView(state.searchStatus, "", onRetry, loading = { TeamListSkeleton() }) {
         val results = state.searchResults
         when {
-            state.queryTooShort -> InfoText("Type at least 2 characters")
-            results.isEmpty -> InfoText("No teams or players found")
-            else -> LazyColumn(Modifier.fillMaxSize()) {
+            state.queryTooShort -> MessageView("Type at least 2 characters", icon = SearchIcon)
+            results.isEmpty -> MessageView("No teams or players found", hint = "Check the spelling or try a team code.", icon = SearchIcon)
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
                 if (results.teams.isNotEmpty()) {
                     item(key = "teams-title") { SectionTitle("Teams") }
                     items(results.teams, key = { "team-${it.id}" }) { team ->
-                        SearchTeamRow(team, onClick = { onResultClick(team.id) })
+                        TeamRow(
+                            team.imageUrl,
+                            team.name,
+                            // Its code and home league.
+                            caption = listOfNotNull(team.code, team.homeLeagueName).joinToString(" · "),
+                            favorite = state.favorites.any { it.id == team.id },
+                            onClick = { onResultClick(team.id) },
+                        )
                     }
                 }
                 if (results.players.isNotEmpty()) {
@@ -186,30 +223,6 @@ private fun SearchResultsView(state: TeamsUiState, onRetry: () -> Unit, onResult
                         SearchPlayerRow(hit, onClick = { onResultClick(hit.team.id) })
                     }
                 }
-            }
-        }
-    }
-}
-
-/** A team result: logo, name, then its code and home league. */
-@Composable
-private fun SearchTeamRow(team: DirectoryTeam, onClick: () -> Unit) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2),
-        onClick = onClick,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamLogo(team.imageUrl, contentDescription = null, size = 32.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(team.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(team.code, team.homeLeagueName).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -236,9 +249,10 @@ private fun SearchPlayerRow(hit: PlayerHit, onClick: () -> Unit) {
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Text(hit.team.code, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(hit.team.code, style = LabelText.Number, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             Spacer(Modifier.width(8.dp))
-            TeamLogo(hit.team.imageUrl, contentDescription = hit.team.name, size = 28.dp)
+            TeamLogo(hit.team.imageUrl, contentDescription = null, size = 32.dp)
+            RowChevron()
         }
     }
 }
@@ -264,7 +278,7 @@ private fun FavoritesRow(
                 "Favorites",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
             )
             RemindersBell(remindersEnabled, onToggleReminders)
         }
@@ -294,11 +308,13 @@ private fun FavoriteChip(team: FavoriteTeam, onClick: () -> Unit) {
             .clip(Shapes.Card)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, accent, Shapes.Card)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics { contentDescription = team.name }
+            .heightIn(min = 48.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TeamLogo(team.imageUrl, contentDescription = team.name, size = 28.dp)
+        TeamLogo(team.imageUrl, contentDescription = null, size = 28.dp)
         Spacer(Modifier.width(8.dp))
         Text(team.code, style = LabelText.TeamCode, maxLines = 1)
     }
@@ -307,40 +323,52 @@ private fun FavoriteChip(team: FavoriteTeam, onClick: () -> Unit) {
 /** Bell next to the favorites: filled means start-of-match reminders are on. */
 @Composable
 private fun RemindersBell(enabled: Boolean, onToggle: () -> Unit) {
-    IconButton(
-        onClick = onToggle,
-        modifier = Modifier.semantics {
-            contentDescription = if (enabled) "Turn off match reminders" else "Turn on match reminders"
-            stateDescription = if (enabled) "Match reminders on" else "Match reminders off"
-        },
+    IconToggleButton(
+        checked = enabled,
+        onCheckedChange = { onToggle() },
+        modifier = Modifier.semantics { contentDescription = "Match reminders for favorites" },
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContentColor = MaterialTheme.colorScheme.inversePrimary,
+        ),
     ) {
-        Icon(
-            imageVector = if (enabled) BellIcon else BellOutlineIcon,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Icon(imageVector = if (enabled) BellIcon else BellOutlineIcon, contentDescription = null)
     }
 }
 
-/** The card of one team of the list: logo, name and code. */
+/** The card of one team: logo, name with a star when it is a [favorite], and the [caption] under it. */
 @Composable
-private fun TeamRow(team: TeamSummary, onClick: () -> Unit) {
+private fun TeamRow(imageUrl: String?, name: String, caption: String, favorite: Boolean, onClick: () -> Unit) {
     AppCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2),
         onClick = onClick,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamLogo(team.imageUrl, contentDescription = null, size = 32.dp)
+            TeamLogo(imageUrl, contentDescription = null, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(team.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (favorite) {
+                        Spacer(Modifier.width(6.dp))
+                        FavoriteStar()
+                    }
+                }
                 Text(
-                    team.code,
+                    caption,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            RowChevron()
         }
     }
 }
@@ -353,7 +381,7 @@ private fun TeamListSkeleton(rows: Int = 8) {
             repeat(rows) {
                 AppCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SkeletonBlock(Modifier.size(32.dp), CircleShape)
+                        SkeletonBlock(Modifier.size(36.dp), CircleShape)
                         Spacer(Modifier.width(12.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             SkeletonBlock(Modifier.size(width = 140.dp, height = 18.dp))

@@ -146,7 +146,7 @@ fun StandingsContent(
     onMatchClick: (String) -> Unit,
     onTeamClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** Pull to refresh on the standings list. */
+    /** Pull to refresh on the standings, and on their empty state; after an error it retries. */
     onRefresh: () -> Unit = {},
     onSelectStage: (String) -> Unit = {},
     onSelectStageView: (StageView) -> Unit = {},
@@ -188,26 +188,33 @@ fun StandingsContent(
         if (state.leaguesStatus is LoadStatus.Error) {
             InlineError("Couldn't load leagues", onRetryLeagues)
         }
-        LoadStatusView(
-            state.tournamentsStatus,
-            "No tournaments for this league",
-            onRetryTournaments,
-            emptyHint = "Pick another league above.",
-            loading = { StandingsSkeleton() },
-        ) {
+        val showsMatches = state.canShowMatches && state.stageView == StageView.MATCHES
+        val refresh = when {
+            state.tournamentsStatus is LoadStatus.Error -> onRetryTournaments
+            state.standingsStatus is LoadStatus.Error -> onRetryStandings
+            showsMatches && state.matchesStatus is LoadStatus.Error -> onRetryMatches
+            else -> onRefresh
+        }
+        PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = refresh, modifier = Modifier.fillMaxSize()) {
             LoadStatusView(
-                state.standingsStatus,
-                "No standings for this tournament yet",
-                onRetryStandings,
-                emptyHint = "They appear once the tournament is drawn.",
+                state.tournamentsStatus,
+                "No tournaments for this league",
+                onRetryTournaments,
+                emptyHint = "Pick another league above.",
                 loading = { StandingsSkeleton() },
             ) {
-                val showsSelector = state.stageTabs.size > 1
-                Column(Modifier.fillMaxSize()) {
-                    if (showsSelector) StageSelector(state.stageTabs, state.selectedStageKey, onSelectStage)
-                    if (state.canShowMatches) SegmentedToggle(StageView.entries, state.stageView, { it.label }, onSelectStageView)
-                    PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
-                        if (state.canShowMatches && state.stageView == StageView.MATCHES) {
+                LoadStatusView(
+                    state.standingsStatus,
+                    "No standings for this tournament yet",
+                    onRetryStandings,
+                    emptyHint = "They appear once the tournament is drawn.",
+                    loading = { StandingsSkeleton() },
+                ) {
+                    val showsSelector = state.stageTabs.size > 1
+                    Column(Modifier.fillMaxSize()) {
+                        if (showsSelector) StageSelector(state.stageTabs, state.selectedStageKey, onSelectStage)
+                        if (state.canShowMatches) SegmentedToggle(StageView.entries, state.stageView, { it.label }, onSelectStageView)
+                        if (showsMatches) {
                             StageMatchesList(state, onMatchClick, onSelectTeamFilter, onRetryMatches)
                         } else {
                             StandingsList(

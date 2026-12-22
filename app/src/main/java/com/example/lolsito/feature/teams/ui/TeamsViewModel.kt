@@ -49,6 +49,8 @@ data class TeamsUiState(
     /** The teams of [selectedLeagueId]. */
     val status: LoadStatus = LoadStatus.Loading,
     val teams: List<TeamSummary> = emptyList(),
+    /** A pull to refresh is reloading [teams]; they stay as they are meanwhile. */
+    val isRefreshing: Boolean = false,
     /** The teams the user starred, listed above the league picker whatever league is selected. */
     val favorites: List<FavoriteTeam> = emptyList(),
     /** The bell next to the favorites: start-of-match reminders for them. Off until the user turns it on. */
@@ -265,6 +267,27 @@ class TeamsViewModel(
 
     fun retryLeagues() = loadLeagues()
 
+    /**
+     * Pull to refresh: asks for the teams of the selected league again, past any cache, while the shown ones stay;
+     * a failure leaves them. Leagues that had failed are asked for too. Does nothing until the teams were shown
+     * ([retry] is for that) or while a load is running.
+     */
+    fun refresh() {
+        val state = _uiState.value
+        if (state.status != LoadStatus.Content && state.status != LoadStatus.Empty) return
+        if (teamsJob?.isActive == true) return
+        if (state.leaguesStatus is LoadStatus.Error) loadLeagues()
+        _uiState.update { it.copy(isRefreshing = true) }
+        // Shares the teams job, so picking another league cancels it like any other load.
+        teamsJob = viewModelScope.launch {
+            val teams = swallowFailure { standingsRepository.currentTeams(state.selectedLeagueId, LocalDate.now(clock), fresh = true) }
+            _uiState.update {
+                if (teams == null) it.copy(isRefreshing = false)
+                else it.copy(status = if (teams.isEmpty()) LoadStatus.Empty else LoadStatus.Content, teams = teams, isRefreshing = false)
+            }
+        }
+    }
+
     private fun loadLeagues() {
         if (leaguesJob?.isActive == true) return
         _uiState.update { it.copy(leaguesStatus = LoadStatus.Loading) }
@@ -286,7 +309,7 @@ class TeamsViewModel(
     private fun loadTeams() {
         teamsJob?.cancel()
         val leagueId = _uiState.value.selectedLeagueId
-        _uiState.update { it.copy(status = LoadStatus.Loading, teams = emptyList()) }
+        _uiState.update { it.copy(status = LoadStatus.Loading, teams = emptyList(), isRefreshing = false) }
         teamsJob = viewModelScope.launch {
             try {
                 val teams = standingsRepository.currentTeams(leagueId, LocalDate.now(clock))

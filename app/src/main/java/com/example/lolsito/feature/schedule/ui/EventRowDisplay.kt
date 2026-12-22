@@ -6,8 +6,11 @@ import com.example.lolsito.core.model.formatMatchResult
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
 import com.example.lolsito.feature.schedule.domain.liveScoreLabel
 
-/** What an [EventRow] shows of a match's outcome: the formatted [result] and the [score] text for its center, if any. */
-data class EventRowDisplay(val result: MatchResultDisplay, val score: String?)
+/**
+ * What an [EventRow] shows of a match's outcome: the formatted [result] and the [score] text for its center, if any.
+ * [resultHidden] tells a finished match whose result no-spoilers mode hides from one that has none.
+ */
+data class EventRowDisplay(val result: MatchResultDisplay, val score: String?, val resultHidden: Boolean = false)
 
 /**
  * With [noSpoilers] on, a finished match reads "vs" and has no winner, so no team is dimmed; the series
@@ -23,5 +26,5 @@ fun eventRowDisplay(event: ScheduleEvent, isLive: Boolean, noSpoilers: Boolean):
         hidden -> "vs"
         else -> result.score
     }
-    return EventRowDisplay(result, score)
+    return EventRowDisplay(result, score, hidden)
 }

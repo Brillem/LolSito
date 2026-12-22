@@ -201,8 +201,10 @@ class StandingsBracketRowsTest {
             assertNull(row.displayedGameWins(0, noSpoilers = true))
             assertNull(row.displayedGameWins(1, noSpoilers = true))
         }
-        // The final lists the teams that advanced, whatever the mode.
-        assertTrue(bracket.columns.last().cells.single().matches.single().sectionMatch.match.teams.none { it.code == "TBD" })
+        // The rows keep the teams that advanced; what no-spoilers mode draws of them does not.
+        fun finalists(columns: List<BracketColumn>) = columns.last().cells.single().matches.single().sectionMatch.match.teams.map { it.code }
+        assertTrue(finalists(bracket.columns).none { it == "TBD" })
+        assertEquals(listOf("TBD", "TBD"), finalists(bracket.columns.concealingAdvancedTeams()))
     }
 
     @Test

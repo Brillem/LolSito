@@ -1,9 +1,21 @@
 package com.example.lolsito.feature.game.ui
 
+import com.example.lolsito.core.ui.LiveBadge
+import com.example.lolsito.core.ui.SegmentedToggle
+import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.ui.theme.BlueSide
+import com.example.lolsito.ui.theme.RedSide
 import com.example.lolsito.ui.theme.WinGreen
 import com.example.lolsito.feature.game.domain.winnerSide
 import com.example.lolsito.feature.game.domain.MapSide
 import com.example.lolsito.core.ui.LOSER_ALPHA
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,9 +44,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -102,10 +119,12 @@ fun GameStatsScreen(
         teams = teams,
         onBack = onBack,
         onRetry = viewModel::retry,
+        onRefresh = viewModel::refresh,
         modifier = modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GameStatsContent(
     state: GameStatsUiState,
@@ -114,18 +133,26 @@ fun GameStatsContent(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onRefresh: () -> Unit = {},
 ) {
     // Kept here, above the load status, so rotation and a retry keep the chosen view.
     var view by rememberSaveable { mutableStateOf(ScoreboardView.ITEMS) }
     Column(modifier.fillMaxSize()) {
         AppTopBar("Game stats", onBack)
-        LoadStatusView(
-            state.status,
-            emptyMessage = "No stats available for this game",
-            onRetry = onRetry,
-            loading = { GameStatsSkeleton() },
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refreshActionFor(state.status, onRetry, onRefresh),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            state.stats?.let { GameStatsBody(it, state.goldHistory, teams, view, onViewChange = { view = it }) }
+            LoadStatusView(
+                state.status,
+                emptyMessage = "No stats available for this game",
+                onRetry = onRetry,
+                emptyHint = "Pull down to check again.",
+                loading = { GameStatsSkeleton() },
+            ) {
+                state.stats?.let { GameStatsBody(it, state.goldHistory, teams, view, onViewChange = { view = it }) }
+            }
         }
     }
 }
@@ -151,49 +178,36 @@ fun formatGold(gold: Int): String {
     return "${tenths / 10}.${tenths % 10}k"
 }
 
-// The two sides of the map, as broadcasts color them. They are not the app accent nor team colors.
-private val BlueSide = Color(0xFF2F80ED)
-private val RedSide = Color(0xFFE5484D)
-
+/** The two sides of the map, in the colors broadcasts give them. They are not the app accent nor team colors. */
 private enum class Side(val label: String, val color: Color) {
     BLUE("Blue side", BlueSide),
     RED("Red side", RedSide),
 }
 
 // The small styles of the scoreboard, in the label typeface: it is condensed, so a row of two players
-// fits a narrow phone at sizes that can still be read.
+// fits a narrow phone at sizes that can still be read. None goes under 12sp, except where an id stands for a
+// picture that is missing.
 
 /** A player name and the K/D/A beside it. */
-private val ScoreboardText = LabelText.Number.copy(fontSize = 14.sp, lineHeight = 16.sp)
+private val ScoreboardText = LabelText.Number.copy(fontSize = 14.sp, lineHeight = 18.sp)
 
 /** The creep score over the K/D/A, and the cells of the stats view. */
-private val ScoreboardCaption = LabelText.Number.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
+private val ScoreboardCaption = LabelText.Number.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 
 /** The level over a portrait. */
-private val LevelText = LabelText.Number.copy(fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+private val LevelText = LabelText.Number.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
 
-/** The text standing for a keystone or a champion whose image is missing. */
-private val SlotText = LabelText.Number.copy(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+/** The text standing for a keystone whose image is missing. */
+private val SlotText = LabelText.Number.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
 
-/** The id standing for an item whose icon is missing; it has to fit a slot of [ITEM_SLOT_DP]. */
-private val ItemIdText = LabelText.Number.copy(fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
+/** The id standing for an item or a champion whose image is missing, as large as fits in the slot. */
+private val SlotIdSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp, stepSize = 1.sp)
 
 // The scoreboard is one card made of blocks: the header, rounded on top, then a block per matchup, the
 // last one rounded at the bottom. A thin gap of background separates them.
-private val ScoreboardTop = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)
-private val ScoreboardBottom = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
+private val ScoreboardTop = Shapes.Card.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+private val ScoreboardBottom = Shapes.Card.copy(topStart = ZeroCornerSize, topEnd = ZeroCornerSize)
 private val SCOREBOARD_ROW_GAP = 2.dp
-
-/** The team totals shown as plain numbers; the dragons have their own row, [DragonsRow], after the towers. */
-private val teamRowsBeforeDragons: List<Pair<String, (TeamStats) -> String>> = listOf(
-    "Gold" to { team -> formatGold(team.totalGold) },
-    "Kills" to { team -> team.kills.toString() },
-    "Towers" to { team -> team.towers.toString() },
-)
-
-private val teamRowsAfterDragons: List<Pair<String, (TeamStats) -> String>> = listOf(
-    "Barons" to { team -> team.barons.toString() },
-)
 
 @Composable
 private fun GameStatsBody(
@@ -209,14 +223,34 @@ private fun GameStatsBody(
     val matchups = remember(stats.blueTeam.players, stats.redTeam.players) { stats.matchups() }
     val staleDetailsSince = stats.staleDetailsTime()
     val showHealth = stats.showsHealth()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = Spacing.CardGap / 2)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = Spacing.CardGap / 2, bottom = Spacing.Screen)) {
         item(key = "teams") {
             TeamComparison(stats, blue = blue, red = red)
         }
         // Secondary: without a history of at least two points the screen is as it was without the chart.
         goldHistory?.points?.takeIf { it.size >= 2 }?.let { points ->
             item(key = "gold-difference") {
-                GoldDifferenceChart(points, blueColor = Side.BLUE.color, redColor = Side.RED.color)
+                GoldDifferenceChart(
+                    points,
+                    blueColor = Side.BLUE.color,
+                    redColor = Side.RED.color,
+                    description = goldChartDescription(points, teamLabel(blue?.code, Side.BLUE.label), teamLabel(red?.code, Side.RED.label)),
+                )
+            }
+        }
+        // Over the players it changes, so it is in sight with the first of them.
+        item(key = "view-toggle") {
+            Column {
+                SegmentedToggle(ScoreboardView.entries, view, { it.label }, onViewChange)
+                // Once for the whole list: the details of every player come from the same frame.
+                staleDetailsSince?.let {
+                    Text(
+                        detailsAsOfLabel(it, ZoneId.systemDefault()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Spacing.Screen, end = Spacing.Screen, bottom = 4.dp),
+                    )
+                }
             }
         }
         item(key = "matchups-header") {
@@ -224,34 +258,6 @@ private fun GameStatsBody(
         }
         itemsIndexed(matchups, key = { _, matchup -> matchup.key }) { index, matchup ->
             MatchupRow(matchup, stats.dataDragonVersion, view, showHealth, last = index == matchups.lastIndex)
-        }
-        item(key = "view-toggle") {
-            Column {
-                ViewToggle(view, onViewChange)
-                // Once for the whole list: the details of every player come from the same frame.
-                staleDetailsSince?.let {
-                    Text(
-                        detailsAsOfLabel(it, ZoneId.systemDefault()),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = Spacing.Screen, end = Spacing.Screen, bottom = 8.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ViewToggle(view: ScoreboardView, onViewChange: (ScoreboardView) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp)) {
-        ScoreboardView.entries.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == view,
-                onClick = { onViewChange(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, ScoreboardView.entries.size),
-                label = { Text(option.label) },
-            )
         }
     }
 }
@@ -307,46 +313,66 @@ private fun WinBadge() {
         "WIN",
         style = LabelText.Overline,
         fontWeight = FontWeight.Bold,
-        color = Color.Black,
-        modifier = Modifier.background(WinGreen, Shapes.Block).padding(horizontal = 6.dp, vertical = 2.dp),
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.background(WinGreen, Shapes.Badge).padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
 private val TEAM_LOGO_SIZE = 20.dp
 
-/** The card comparing the two teams: who they are and the state of the game, then their totals row by row. */
+/**
+ * The card comparing the two teams: who they are and the state of the game, then their totals row by row. While the
+ * game is being played a screen reader announces the kills whenever they change.
+ */
 @Composable
 private fun TeamComparison(stats: GameStats, blue: GameTeam?, red: GameTeam?, modifier: Modifier = Modifier) {
+    val blueLabel = teamLabel(blue?.code, "Blue")
+    val redLabel = teamLabel(red?.code, "Red")
     AppCard(modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)) {
         // The feed does not say who won: see winnerSide for how it is told, and when it is not.
         val winner = stats.winnerSide()
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val stateDescription = gameStateDescription(stats, blueLabel, redLabel)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TeamTag(
-                    teamLabel(blue?.code, "Blue"), blue?.logoUrl, mirrored = false, color = Side.BLUE.color,
+                    blueLabel, blue?.logoUrl, mirrored = false, color = Side.BLUE.color,
                     style = LabelText.TeamCode, modifier = Modifier.weight(1f),
                     won = winner?.let { it == MapSide.BLUE },
                 )
-                Text(
-                    if (stats.isFinished) "Final" else "LIVE",
-                    style = LabelText.Overline,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(
+                    Modifier.padding(horizontal = 8.dp).clearAndSetSemantics {
+                        contentDescription = stateDescription
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                ) {
+                    if (stats.isFinished) {
+                        Text("Final", style = LabelText.Overline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        LiveBadge()
+                    }
+                }
                 TeamTag(
-                    teamLabel(red?.code, "Red"), red?.logoUrl, mirrored = true, color = Side.RED.color,
+                    redLabel, red?.logoUrl, mirrored = true, color = Side.RED.color,
                     style = LabelText.TeamCode, modifier = Modifier.weight(1f),
                     won = winner?.let { it == MapSide.RED },
                 )
             }
-            teamRowsBeforeDragons.forEach { (label, value) ->
-                ComparisonRow(blue = value(stats.blueTeam), label = label, red = value(stats.redTeam))
+            val row: @Composable (String, (TeamStats) -> Int, (Int) -> String) -> Unit = { label, total, format ->
+                val blueTotal = total(stats.blueTeam)
+                val redTotal = total(stats.redTeam)
+                ComparisonRow(
+                    label,
+                    format(blueTotal),
+                    format(redTotal),
+                    share = blueShare(blueTotal, redTotal),
+                    description = "$label: $blueLabel ${format(blueTotal)}, $redLabel ${format(redTotal)}",
+                )
             }
+            row("Gold", { it.totalGold }, ::formatGold)
+            row("Kills", { it.kills }, Int::toString)
+            row("Towers", { it.towers }, Int::toString)
             DragonsRow(blue = stats.blueTeam, red = stats.redTeam)
-            teamRowsAfterDragons.forEach { (label, value) ->
-                ComparisonRow(blue = value(stats.blueTeam), label = label, red = value(stats.redTeam))
-            }
+            row("Barons", { it.barons }, Int::toString)
         }
     }
 }
@@ -361,7 +387,7 @@ private fun DragonsRow(blue: TeamStats, red: TeamStats) {
         DragonLabels(blue, mirrored = false, Modifier.weight(1f))
         Text(
             "Dragons",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp),
@@ -406,7 +432,7 @@ private fun DragonIcon(type: DragonType, labelColor: Color) {
         error = {
             Text(
                 dragonLabel(type),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = labelColor,
                 maxLines = 1,
@@ -430,33 +456,46 @@ private fun dragonColor(type: DragonType): Color? = when (type) {
     DragonType.UNKNOWN -> null
 }
 
+/** Both teams' total around its name, over a thin bar split by the blue side's [share] of it; no split when it is null. */
 @Composable
-private fun ComparisonRow(blue: String, label: String, red: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            blue,
-            style = LabelText.Number,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            red,
-            style = LabelText.Number,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
+private fun ComparisonRow(label: String, blue: String, red: String, share: Float?, description: String) {
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    Column(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(blue, style = LabelText.Number, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            Text(red, style = LabelText.Number, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
+        Spacer(
+            Modifier.fillMaxWidth().height(SHARE_BAR_HEIGHT).drawBehind {
+                val radius = CornerRadius(size.height / 2)
+                if (share == null) {
+                    drawRoundRect(track, cornerRadius = radius)
+                    return@drawBehind
+                }
+                // A side with nothing has no bar; otherwise a gap parts the two.
+                val gap = if (share <= 0f || share >= 1f) 0f else SHARE_BAR_GAP.toPx()
+                val blueWidth = (size.width - gap) * share
+                if (blueWidth > 0f) drawRoundRect(Side.BLUE.color, size = size.copy(width = blueWidth), cornerRadius = radius)
+                val redWidth = size.width - gap - blueWidth
+                if (redWidth > 0f) {
+                    drawRoundRect(Side.RED.color, Offset(blueWidth + gap, 0f), size.copy(width = redWidth), cornerRadius = radius)
+                }
+            },
         )
     }
 }
+
+private val SHARE_BAR_HEIGHT = 4.dp
+private val SHARE_BAR_GAP = 2.dp
 
 /** The top block of the scoreboard: each team over its column of players. [alone] when no matchup follows it. */
 @Composable
@@ -482,26 +521,24 @@ private fun MatchupHeader(blue: GameTeam?, red: GameTeam?, alone: Boolean) {
     }
 }
 
-// The first line of a half is as tall as the champion portrait; the second line depends on the view. In a live
-// game a thin health bar sits between the two. Every row of a view has the same height whatever it shows, so
-// the two halves and all rows line up.
+// The first line of a half is at least as tall as the champion portrait; the second line depends on the view. In a
+// live game a thin health bar sits between the two. Both halves of a row stack the same lines in the same styles, so
+// they line up without fixed heights, which would cut large text.
 private val PORTRAIT_SIZE = 36.dp
-private val LINE_GAP = 2.dp
-private val STATS_LINE_HEIGHT = 14.dp
-private val KDA_WIDTH = 50.dp
+private val LINE_GAP = 4.dp
+private val KDA_MIN_WIDTH = 50.dp
 private val KEYSTONE_SIZE = 18.dp
-private val HALF_PADDING = 2.dp
+private val HALF_PADDING = 4.dp
 private val HEALTH_BAR_HEIGHT = 3.dp
 
-private fun secondLineHeight(view: ScoreboardView) = when (view) {
-    ScoreboardView.ITEMS -> ITEM_SLOT_DP.dp
-    ScoreboardView.STATS -> STATS_LINE_HEIGHT * 2 + LINE_GAP
-}
+/** Above this font size the creep score and the K/D/A leave the name's line for one of their own. */
+private const val STACKED_FONT_SCALE = 1.3f
 
 /**
  * Two opposing players on one row, mirrored around the gap in the middle: portraits and names toward the
  * outer edges, creep score and K/D/A toward the center, and the same second line on both sides. The row is
- * a block of the scoreboard card; the [last] one closes the card with rounded corners.
+ * a block of the scoreboard card, with a strip in the color of each side on its outer edges; the [last] one closes
+ * the card with rounded corners.
  */
 @Composable
 private fun MatchupRow(matchup: Matchup, version: String?, view: ScoreboardView, showHealth: Boolean, last: Boolean) {
@@ -511,8 +548,12 @@ private fun MatchupRow(matchup: Matchup, version: String?, view: ScoreboardView,
             .padding(start = SCREEN_PADDING_DP.dp, end = SCREEN_PADDING_DP.dp, top = SCOREBOARD_ROW_GAP)
             .clip(if (last) ScoreboardBottom else RectangleShape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .drawBehind {
+                val strip = Size(SIDE_BAR_DP.dp.toPx(), size.height)
+                drawRect(Side.BLUE.color, size = strip)
+                drawRect(Side.RED.color, topLeft = Offset(size.width - strip.width, 0f), size = strip)
+            }
+            .padding(horizontal = SIDE_BAR_DP.dp, vertical = 6.dp),
     ) {
         PlayerHalf(matchup.blue, Side.BLUE, version, view, showHealth, Modifier.weight(1f))
         Spacer(Modifier.width(HALF_GAP_DP.dp))
@@ -521,8 +562,8 @@ private fun MatchupRow(matchup: Matchup, version: String?, view: ScoreboardView,
 }
 
 /**
- * One side of a matchup: a strip in the side color on the outer edge, then the headline, the health bar when
- * [showHealth] and the second line.
+ * One side of a matchup: the headline, the health bar when [showHealth] and the second line; nothing without a
+ * [player]. A screen reader gets it as one sentence.
  */
 @Composable
 private fun PlayerHalf(
@@ -533,23 +574,18 @@ private fun PlayerHalf(
     showHealth: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (player == null) {
+        Spacer(modifier)
+        return
+    }
     val mirrored = side == Side.RED
-    val healthHeight = if (showHealth) HEALTH_BAR_HEIGHT + LINE_GAP else 0.dp
-    val height = PORTRAIT_SIZE + healthHeight + LINE_GAP + secondLineHeight(view)
-    Row(modifier.height(height)) {
-        if (!mirrored) Box(Modifier.width(SIDE_BAR_DP.dp).height(height).background(side.color))
-        Column(Modifier.weight(1f).padding(horizontal = HALF_PADDING)) {
-            if (player != null) {
-                PlayerHeadline(player, player.details, version, mirrored)
-                if (showHealth) {
-                    Spacer(Modifier.height(LINE_GAP))
-                    HealthBar(player.health, mirrored)
-                }
-                Spacer(Modifier.height(LINE_GAP))
-                SecondLine(player, version, view, mirrored)
-            }
-        }
-        if (mirrored) Box(Modifier.width(SIDE_BAR_DP.dp).height(height).background(side.color))
+    Column(
+        modifier.padding(horizontal = HALF_PADDING).clearAndSetSemantics { contentDescription = playerDescription(player, view) },
+        verticalArrangement = Arrangement.spacedBy(LINE_GAP),
+    ) {
+        PlayerHeadline(player, player.details, version, mirrored)
+        if (showHealth) HealthBar(player.health, mirrored)
+        SecondLine(player, version, view, mirrored)
     }
 }
 
@@ -572,7 +608,10 @@ private fun HealthBar(health: PlayerHealth?, mirrored: Boolean) {
     }
 }
 
-/** Portrait (with the level) on the outer edge, name over the keystone, creep score over K/D/A toward the center. */
+/**
+ * Portrait (with the level) on the outer edge, name over the keystone, creep score over K/D/A toward the center. With
+ * large text those two go under it instead, where they fit whole.
+ */
 @Composable
 private fun PlayerHeadline(player: PlayerStats, details: PlayerDetails?, version: String?, mirrored: Boolean) {
     val textAlign = if (mirrored) TextAlign.End else TextAlign.Start
@@ -595,29 +634,29 @@ private fun PlayerHeadline(player: PlayerStats, details: PlayerDetails?, version
             KeystoneSlot(details, mirrored)
         }
     }
+    val creepScore: @Composable () -> Unit = {
+        Text(csLabel(player), style = ScoreboardCaption, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+    }
+    val kda: @Composable () -> Unit = {
+        Text(
+            "${player.kills}/${player.deaths}/${player.assists}",
+            style = ScoreboardText,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+    val stacked = LocalDensity.current.fontScale > STACKED_FONT_SCALE
     val score: @Composable () -> Unit = {
-        // Toward the center, away from the name.
-        val scoreAlign = if (mirrored) TextAlign.Start else TextAlign.End
-        Column(Modifier.width(KDA_WIDTH), horizontalAlignment = if (mirrored) Alignment.Start else Alignment.End) {
-            Text(
-                csLabel(player),
-                style = ScoreboardCaption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = scoreAlign,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                "${player.kills}/${player.deaths}/${player.assists}",
-                style = ScoreboardText,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = scoreAlign,
-                maxLines = 1,
-                softWrap = false,
-            )
+        if (!stacked) {
+            // Toward the center, away from the name.
+            Column(Modifier.widthIn(min = KDA_MIN_WIDTH), horizontalAlignment = if (mirrored) Alignment.Start else Alignment.End) {
+                creepScore()
+                kda()
+            }
         }
     }
-    Row(Modifier.fillMaxWidth().height(PORTRAIT_SIZE), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = PORTRAIT_SIZE), verticalAlignment = Alignment.CenterVertically) {
         if (mirrored) {
             score()
             identity(Modifier.weight(1f))
@@ -626,6 +665,12 @@ private fun PlayerHeadline(player: PlayerStats, details: PlayerDetails?, version
             portrait()
             identity(Modifier.weight(1f))
             score()
+        }
+    }
+    if (stacked) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, if (mirrored) Alignment.End else Alignment.Start)) {
+            kda()
+            creepScore()
         }
     }
 }
@@ -639,13 +684,13 @@ private fun LevelBadge(level: Int, modifier: Modifier = Modifier) {
         color = Color.White,
         maxLines = 1,
         softWrap = false,
-        modifier = modifier.background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 3.dp),
+        modifier = modifier.background(Color.Black.copy(alpha = 0.7f), Shapes.Badge).padding(horizontal = 3.dp),
     )
 }
 
 /**
  * The keystone icon under the name; its name when the icon fails to load, its number when there is no icon,
- * and an empty slot without details, as [keystoneSlotContent] decides. The slot has the same height in every case.
+ * and an empty slot without details, as [keystoneSlotContent] decides. The slot is as tall in every case.
  */
 @Composable
 private fun KeystoneSlot(details: PlayerDetails?, mirrored: Boolean) {
@@ -660,7 +705,7 @@ private fun KeystoneSlot(details: PlayerDetails?, mirrored: Boolean) {
         )
     }
     Box(
-        Modifier.fillMaxWidth().height(KEYSTONE_SIZE),
+        Modifier.fillMaxWidth().heightIn(min = KEYSTONE_SIZE),
         contentAlignment = if (mirrored) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         when (val content = keystoneSlotContent(details)) {
@@ -668,7 +713,7 @@ private fun KeystoneSlot(details: PlayerDetails?, mirrored: Boolean) {
             is IconSlotContent.IdText -> text(content.text)
             is IconSlotContent.Icon -> SubcomposeAsyncImage(
                 model = content.url,
-                contentDescription = content.idText,
+                contentDescription = null,
                 modifier = Modifier.size(KEYSTONE_SIZE),
                 loading = {},
                 error = { text(content.idText) },
@@ -680,7 +725,7 @@ private fun KeystoneSlot(details: PlayerDetails?, mirrored: Boolean) {
 /** The champion portrait; the champion id as small text when there is no portrait or it fails to load, as [championSlotContent] decides. */
 @Composable
 private fun ChampionPortrait(championId: String, version: String?) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = Shapes.Block
     val placeholder: @Composable (String) -> Unit = { text ->
         Box(
             Modifier.size(PORTRAIT_SIZE).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
@@ -689,12 +734,12 @@ private fun ChampionPortrait(championId: String, version: String?) {
             if (text.isNotEmpty()) {
                 Text(
                     text,
+                    autoSize = SlotIdSize,
                     style = SlotText,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -704,7 +749,7 @@ private fun ChampionPortrait(championId: String, version: String?) {
         is IconSlotContent.IdText -> placeholder(content.text)
         is IconSlotContent.Icon -> SubcomposeAsyncImage(
             model = content.url,
-            contentDescription = championId,
+            contentDescription = null,
             modifier = Modifier.size(PORTRAIT_SIZE).clip(shape),
             loading = { placeholder("") },
             error = { placeholder(content.idText) },
@@ -716,13 +761,13 @@ private fun ChampionPortrait(championId: String, version: String?) {
 @Composable
 private fun SecondLine(player: PlayerStats, version: String?, view: ScoreboardView, mirrored: Boolean) {
     Box(
-        Modifier.fillMaxWidth().height(secondLineHeight(view)),
+        Modifier.fillMaxWidth().heightIn(min = ITEM_SLOT_DP.dp),
         contentAlignment = if (mirrored) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
         when (val line = playerLine(player, view)) {
             PlayerLine.Unavailable -> Text(
                 "Details unavailable",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false,
@@ -736,17 +781,13 @@ private fun SecondLine(player: PlayerStats, version: String?, view: ScoreboardVi
     }
 }
 
+/** The four stats two by two, or one under the other with large text. */
 @Composable
 private fun StatsGrid(line: PlayerLine.Stats) {
-    val (gold, kp, damage, wards) = line.cells
-    Column(verticalArrangement = Arrangement.spacedBy(LINE_GAP)) {
-        Row {
-            StatCellText(gold, Modifier.weight(1f))
-            StatCellText(kp, Modifier.weight(1f))
-        }
-        Row {
-            StatCellText(damage, Modifier.weight(1f))
-            StatCellText(wards, Modifier.weight(1f))
+    val columns = if (LocalDensity.current.fontScale > STACKED_FONT_SCALE) 1 else 2
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        line.cells.chunked(columns).forEach { cells ->
+            Row { cells.forEach { StatCellText(it, Modifier.weight(1f)) } }
         }
     }
 }
@@ -773,13 +814,14 @@ private fun StatCellText(cell: StatCell, modifier: Modifier = Modifier) {
 /** An item icon; the item id as text when there is no icon url or it fails to load, as [itemSlotContent] decides. */
 @Composable
 private fun ItemSlot(itemId: Int, version: String?) {
-    val shape = RoundedCornerShape(3.dp)
+    val shape = Shapes.Badge
     val size = ITEM_SLOT_DP.dp
     val idText: @Composable (String) -> Unit = { text ->
         Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             Text(
                 text,
-                style = ItemIdText,
+                autoSize = SlotIdSize,
+                style = SlotText,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -791,7 +833,7 @@ private fun ItemSlot(itemId: Int, version: String?) {
         is IconSlotContent.IdText -> idText(content.text)
         is IconSlotContent.Icon -> SubcomposeAsyncImage(
             model = content.url,
-            contentDescription = "Item $itemId",
+            contentDescription = null,
             modifier = Modifier.size(size).clip(shape),
             loading = { Box(Modifier.size(size).background(MaterialTheme.colorScheme.surfaceVariant)) },
             error = { idText(content.idText) },
@@ -802,16 +844,17 @@ private fun ItemSlot(itemId: Int, version: String?) {
 /** Loading state shaped like the screen: the comparison card, then the scoreboard header and its five rows. */
 @Composable
 private fun GameStatsSkeleton() {
-    val rowHeight = PORTRAIT_SIZE + LINE_GAP + ITEM_SLOT_DP.dp + 10.dp
+    val rowHeight = PORTRAIT_SIZE + LINE_GAP + ITEM_SLOT_DP.dp + 12.dp
     SkeletonScreen {
         Column(Modifier.fillMaxWidth().padding(vertical = Spacing.CardGap / 2)) {
             SkeletonBlock(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)
-                    .height(190.dp),
+                    .height(250.dp),
                 Shapes.Card,
             )
+            SkeletonBlock(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp).height(48.dp), Shapes.Card)
             SkeletonBlock(
                 Modifier
                     .fillMaxWidth()

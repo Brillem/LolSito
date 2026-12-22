@@ -1,8 +1,10 @@
 package com.example.lolsito.feature.teams.ui
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,18 +14,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,9 +42,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -50,18 +56,26 @@ import com.example.lolsito.core.ui.AppTopBar
 import com.example.lolsito.core.ui.FormMarks
 import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.InlineError
+import com.example.lolsito.core.ui.ListEndPadding
 import com.example.lolsito.core.ui.LoadStatus
 import com.example.lolsito.core.ui.LiveBadge
 import com.example.lolsito.core.ui.LoadStatusView
 import com.example.lolsito.core.ui.MatchCardSkeleton
+import com.example.lolsito.core.ui.RowChevron
 import com.example.lolsito.core.ui.SectionTitle
+import com.example.lolsito.core.ui.SegmentedToggle
 import com.example.lolsito.core.ui.SkeletonBlock
-import com.example.lolsito.core.ui.Shapes
 import com.example.lolsito.core.ui.SkeletonScreen
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.TeamLogo
 import com.example.lolsito.core.ui.WhileStarted
+import com.example.lolsito.core.ui.asGlow
+import com.example.lolsito.core.ui.headerScrolledFraction
+import com.example.lolsito.core.ui.liveBorder
+import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.core.ui.rememberTeamAccent
+import com.example.lolsito.core.ui.topBarGlow
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
 import com.example.lolsito.feature.schedule.ui.DayHeader
@@ -94,6 +108,7 @@ fun TeamProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val feedback = rememberActionFeedback()
     TeamProfileContent(
         state = state,
         onBack = onBack,
@@ -101,11 +116,17 @@ fun TeamProfileScreen(
         onLoadOlder = viewModel::loadOlder,
         onMatchClick = onMatchClick,
         onTournamentClick = onTournamentClick,
-        onToggleFavorite = viewModel::toggleFavorite,
+        onToggleFavorite = {
+            val on = !state.isFavorite
+            viewModel.toggleFavorite()
+            state.profile?.let { feedback.toggled(on, if (on) "${it.name} added to favorites" else "${it.name} removed from favorites") }
+        },
+        onRefresh = viewModel::refresh,
         modifier = modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeamProfileContent(
     state: TeamProfileUiState,
@@ -116,54 +137,91 @@ fun TeamProfileContent(
     modifier: Modifier = Modifier,
     onToggleFavorite: () -> Unit = {},
     onTournamentClick: (leagueId: String, tournamentId: String) -> Unit = { _, _ -> },
+    onRefresh: () -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    // The header names the team: the bar only does once the header has scrolled away.
+    val headerGone by remember(listState) { derivedStateOf { listState.headerScrolledFraction() > HEADER_NAME_GONE } }
+    val accent = rememberTeamAccent(state.profile?.imageUrl)
+    val background = MaterialTheme.colorScheme.background
     Column(modifier.fillMaxSize()) {
         AppTopBar(
             title = state.profile?.name ?: "Team",
             onBack = onBack,
+            modifier = Modifier.topBarGlow(listState, background) { scrolled ->
+                // Nothing to continue until the header is there.
+                if (state.profile == null) return@topBarGlow
+                val glow = accent.asGlow()
+                drawRect(glow.copy(alpha = glow.alpha * (1f - scrolled)))
+            },
+            showTitle = state.profile == null || headerGone,
+            containerColor = Color.Transparent,
             actions = {
                 // Only once the team is known: there is nothing to star before that.
                 if (state.profile != null) FavoriteButton(state.isFavorite, onToggleFavorite)
             },
         )
-        LoadStatusView(state.status, "Team not found", onRetry, loading = { ProfileSkeleton() }) {
-            val profile = state.profile ?: return@LoadStatusView
-            var tab by rememberSaveable { mutableStateOf(ProfileTab.Overview) }
-            LazyColumn(Modifier.fillMaxSize()) {
-                item(key = "header") { ProfileHeader(profile, state.standing) }
-                item(key = "tabs") { ProfileTabs(tab, onSelect = { tab = it }) }
-                if (tab == ProfileTab.Roster) {
-                    rosterRows(profile, state.lineup)
-                    return@LazyColumn
-                }
-                state.nextMatch?.let { next ->
-                    item(key = "next-match") {
-                        NextMatchCard(next, profile.name, state.zoneId, onClick = next.matchId?.let { id -> { onMatchClick(id) } })
-                    }
-                }
-                if (state.form.isNotEmpty()) {
-                    item(key = "form-title") { SectionTitle("Recent form") }
-                    item(key = "form") {
-                        AppCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)) {
-                            FormMarks(state.form)
-                        }
-                    }
-                }
-                if (state.recentTournaments.isNotEmpty()) {
-                    item(key = "tournaments-title") { SectionTitle("Recent tournaments") }
-                    itemsIndexed(state.recentTournaments, key = { _, t -> "tournament:${t.tournamentId}" }) { _, tournament ->
-                        TournamentRow(tournament, onClick = { onTournamentClick(tournament.leagueId, tournament.tournamentId) })
-                    }
-                }
-                matchRows(state, onRetry, onLoadOlder, onMatchClick)
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refreshActionFor(state.status, onRetry, onRefresh),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            LoadStatusView(state.status, "Team not found", onRetry, loading = { ProfileSkeleton() }) {
+                val profile = state.profile ?: return@LoadStatusView
+                ProfileBody(profile, state, listState, accent, onRetry, onLoadOlder, onMatchClick, onTournamentClick)
             }
         }
     }
 }
 
+/** How far the header has to scroll for the team's name in it to be out of sight. */
+private const val HEADER_NAME_GONE = 0.7f
+
+@Composable
+private fun ProfileBody(
+    profile: TeamProfile,
+    state: TeamProfileUiState,
+    listState: LazyListState,
+    accent: Color,
+    onRetry: () -> Unit,
+    onLoadOlder: () -> Unit,
+    onMatchClick: (String) -> Unit,
+    onTournamentClick: (leagueId: String, tournamentId: String) -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf(ProfileTab.Overview) }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ListEndPadding) {
+        item(key = "header") { ProfileHeader(profile, state.standing, accent) }
+        item(key = "tabs") { SegmentedToggle(ProfileTab.entries, tab, { it.label }, onSelect = { tab = it }) }
+        if (tab == ProfileTab.Roster) {
+            rosterRows(profile, state.lineup)
+            return@LazyColumn
+        }
+        state.nextMatch?.let { next ->
+            item(key = "next-match") {
+                NextMatchCard(next, profile.name, state.zoneId, onClick = next.matchId?.let { id -> { onMatchClick(id) } })
+            }
+        }
+        if (state.form.isNotEmpty()) {
+            item(key = "form-title") { SectionTitle("Recent form") }
+            item(key = "form") {
+                AppCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)) {
+                    FormMarks(state.form)
+                }
+            }
+        }
+        if (state.recentTournaments.isNotEmpty()) {
+            item(key = "tournaments-title") { SectionTitle("Recent tournaments") }
+            itemsIndexed(state.recentTournaments, key = { _, t -> "tournament:${t.tournamentId}" }) { _, tournament ->
+                TournamentRow(tournament, onClick = { onTournamentClick(tournament.leagueId, tournament.tournamentId) })
+            }
+        }
+        matchRows(state, onRetry, onLoadOlder, onMatchClick)
+    }
+}
+
 /**
  * A tournament the team played: the league logo, its name and, on the right, how far the team got ("Finalist",
- * "3rd"), in the primary color for the champion. Opens that tournament in the Tournaments tab.
+ * "3rd"), in the accent color for the champion. Opens that tournament in the Tournaments tab.
  */
 @Composable
 private fun TournamentRow(tournament: RecentTournament, onClick: () -> Unit) {
@@ -176,23 +234,30 @@ private fun TournamentRow(tournament: RecentTournament, onClick: () -> Unit) {
                 TeamLogo(tournament.leagueImageUrl, contentDescription = null, size = 32.dp)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(
-                tournament.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (tournament.result != null) {
-                Spacer(Modifier.width(8.dp))
+            // The result goes under the name when both do not fit on a line.
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    tournament.result,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (tournament.result == RESULT_CHAMPION) FontWeight.Bold else null,
-                    color = if (tournament.result == RESULT_CHAMPION) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    tournament.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
+                if (tournament.result != null) {
+                    val champion = tournament.result == RESULT_CHAMPION
+                    Text(
+                        tournament.result,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (champion) FontWeight.Bold else null,
+                        color = if (champion) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+            RowChevron()
         }
     }
 }
@@ -200,59 +265,60 @@ private fun TournamentRow(tournament: RecentTournament, onClick: () -> Unit) {
 /** Star in the top bar: filled means the team is a favorite. */
 @Composable
 private fun FavoriteButton(isFavorite: Boolean, onToggle: () -> Unit) {
-    IconButton(
-        onClick = onToggle,
-        modifier = Modifier.semantics {
-            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites"
-            stateDescription = if (isFavorite) "Favorite" else "Not a favorite"
-        },
+    IconToggleButton(
+        checked = isFavorite,
+        onCheckedChange = { onToggle() },
+        modifier = Modifier.semantics { contentDescription = "Favorite" },
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContentColor = MaterialTheme.colorScheme.inversePrimary,
+        ),
     ) {
-        Icon(
-            imageVector = if (isFavorite) StarIcon else StarOutlineIcon,
-            contentDescription = null,
-            tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Icon(imageVector = if (isFavorite) StarIcon else StarOutlineIcon, contentDescription = null)
     }
 }
 
 /** Logo, name and home league over a glow of the team's color, which fades out towards the bottom. */
 @Composable
-private fun ProfileHeader(profile: TeamProfile, standing: String?) {
-    val accent = rememberTeamAccent(profile.imageUrl)
+private fun ProfileHeader(profile: TeamProfile, standing: String?, accent: Color) {
     Column(
         Modifier
             .fillMaxWidth()
-            // Scaled by the accent's own alpha, so the glow fades in with it.
-            .drawBehind {
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to accent.copy(alpha = accent.alpha * ACCENT_GLOW_ALPHA),
-                        1f to Color.Transparent,
-                    ),
-                )
-            }
-            .padding(Spacing.Screen),
+            .drawBehind { drawRect(Brush.verticalGradient(0f to accent.asGlow(), 1f to accent.copy(alpha = 0f))) }
+            .padding(start = Spacing.Screen, end = Spacing.Screen, bottom = Spacing.Screen),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        TeamLogo(profile.imageUrl, contentDescription = profile.name, size = 88.dp)
-        Text(profile.name, style = MaterialTheme.typography.headlineSmall)
+        TeamLogo(profile.imageUrl, contentDescription = null, size = 88.dp)
+        Text(
+            profile.name,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
         val league = listOfNotNull(profile.code, profile.homeLeagueName, profile.homeLeagueRegion).joinToString(" · ")
-        Text(league, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(league, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         // "3rd in LCK · 12-4": absent until known, and for good when the standings give nothing.
-        if (standing != null) Text(standing, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        if (standing != null) {
+            Text(
+                standing,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
     }
 }
-
-/** How strong the team's color is at the top of the header, as in the match header. */
-private const val ACCENT_GLOW_ALPHA = 0.38f
 
 private val nextDayFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 private val nextTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
 /**
  * The team's next match, highlighted: "Next match", the opponent, when it starts in [zoneId] and, on the right, the
- * LIVE badge or the countdown in the primary color. The countdown ticks once per minute, on the minute, only while
+ * LIVE badge or the countdown in the accent color. The countdown ticks once per minute, on the minute, only while
  * the screen is visible. Opens the match like its row in "Upcoming matches".
  */
 @Composable
@@ -278,18 +344,18 @@ private fun NextMatchCard(event: ScheduleEvent, teamName: String, zoneId: ZoneId
         AppCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), Shapes.Card),
+                .padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2),
             onClick = onClick,
+            border = if (isLive) liveBorder() else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TeamLogo(opponent.imageUrl, contentDescription = opponent.name, size = 44.dp)
+                TeamLogo(opponent.imageUrl, contentDescription = null, size = 44.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
                         "vs ${opponent.name}",
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
@@ -316,7 +382,7 @@ private fun NextMatchCard(event: ScheduleEvent, teamName: String, zoneId: ZoneId
                         countdown,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = MaterialTheme.colorScheme.inversePrimary,
                     )
                 }
             }
@@ -324,23 +390,8 @@ private fun NextMatchCard(event: ScheduleEvent, teamName: String, zoneId: ZoneId
     }
 }
 
-/** The two views of a team profile, below its header. */
+/** The two views of a team profile, Overview | Roster, chosen below its header. */
 private enum class ProfileTab(val label: String) { Overview("Overview"), Roster("Roster") }
-
-/** Overview | Roster, the same segmented buttons as the Items/Stats toggle of a game. */
-@Composable
-private fun ProfileTabs(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp)) {
-        ProfileTab.entries.forEachIndexed { index, option ->
-            SegmentedButton(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                shape = SegmentedButtonDefaults.itemShape(index, ProfileTab.entries.size),
-                label = { Text(option.label) },
-            )
-        }
-    }
-}
 
 /**
  * The roster, each player with their role: the lineup of the last game played when it is known (the rest of
@@ -403,7 +454,7 @@ private fun LazyListScope.dayRows(
     onMatchClick: (String) -> Unit,
 ) {
     days.forEach { day ->
-        item(key = day.headerKey) { DayHeader(day.date) }
+        item(key = day.headerKey) { DayHeader(day.date, zoneId) }
         itemsIndexed(day.events, key = { index, _ -> day.keys[index] }) { _, event ->
             EventRow(
                 event,
@@ -420,9 +471,15 @@ private fun LazyListScope.dayRows(
 /** The card of one player: photo, summoner name and, when known, real name; their role on the right. */
 @Composable
 private fun PlayerRow(player: Player) {
-    AppCard(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)) {
+    AppCard(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.Screen, vertical = Spacing.CardGap / 2)
+            // One stop for a screen reader: the names and the role together.
+            .semantics(mergeDescendants = true) {},
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamLogo(player.imageUrl, contentDescription = player.summonerName, size = 44.dp, modifier = Modifier.clip(CircleShape))
+            TeamLogo(player.imageUrl, contentDescription = null, size = 44.dp, modifier = Modifier.clip(CircleShape))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(player.summonerName, style = LabelText.TeamCode)

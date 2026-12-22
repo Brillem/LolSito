@@ -39,10 +39,13 @@ val Typography = Typography(
 /** Label styles with no Material role of their own. */
 object LabelText {
     /** A team code next to its logo, e.g. "GEN". */
-    val TeamCode = label(18.sp, 22.sp)
+    val TeamCode = label(20.sp, 24.sp)
 
     /** The score of a match, e.g. "2 - 1". */
     val Score = label(22.sp, 26.sp, FontWeight.Bold, spacing = 0.5.sp)
+
+    /** The score heading the detail of a match. */
+    val ScoreLarge = label(44.sp, 48.sp, FontWeight.Bold, spacing = 0.5.sp)
 
     /** The start time standing where the score will be. */
     val Time = label(18.sp, 22.sp)

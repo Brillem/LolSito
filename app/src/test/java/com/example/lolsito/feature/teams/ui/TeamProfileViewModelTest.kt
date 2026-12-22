@@ -191,6 +191,91 @@ class TeamProfileViewModelTest {
     }
 
     @Test
+    fun `refresh loads the profile and its matches again while both stay on screen`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        teams.profiles[T1_ID] = teams.profiles.getValue(T1_ID).copy(homeLeagueRegion = "ASIA")
+        schedule.pages[lckFilter to null] = SchedulePage(
+            events = listOf(event("p2", "2026-11-15T10:00:00Z", MatchState.COMPLETED, "T1", "DRX")),
+            olderToken = "older-1",
+            newerToken = null,
+        )
+        vm.refresh()
+
+        assertTrue(vm.uiState.value.isRefreshing)
+        assertEquals(LoadStatus.Content, vm.uiState.value.status)
+        assertEquals(LoadStatus.Content, vm.uiState.value.matchesStatus)
+        assertEquals(listOf("p1"), vm.uiState.value.previousIds)
+
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals("ASIA", vm.uiState.value.profile?.homeLeagueRegion)
+        assertEquals(listOf("p2"), vm.uiState.value.previousIds)
+        assertTrue(vm.uiState.value.canLoadOlder)
+    }
+
+    @Test
+    fun `a failed refresh leaves the profile and the matches as they were`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        val shown = vm.uiState.value
+
+        teams.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(shown, vm.uiState.value)
+
+        teams.error = null
+        schedule.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(shown, vm.uiState.value)
+    }
+
+    @Test
+    fun `refresh loads the matches that had failed`() = runTest(dispatcher) {
+        schedule.error = IOException("offline")
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.matchesStatus is LoadStatus.Error)
+
+        schedule.error = null
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(LoadStatus.Content, vm.uiState.value.matchesStatus)
+        assertEquals(listOf("p1"), vm.uiState.value.previousIds)
+    }
+
+    @Test
+    fun `refresh does nothing before the team is known or while it is already running`() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.refresh()
+        assertFalse(vm.uiState.value.isRefreshing)
+        advanceUntilIdle()
+        assertEquals(listOf(T1_ID), teams.requests)
+
+        vm.refresh()
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(listOf(T1_ID, T1_ID), teams.requests)
+    }
+
+    @Test
+    fun `a star tapped during a refresh is kept`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.refresh()
+        vm.toggleFavorite()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isFavorite)
+    }
+
+    @Test
     fun `a second load older while one is in flight is ignored`() = runTest(dispatcher) {
         val vm = viewModel()
         advanceUntilIdle()
@@ -860,6 +945,42 @@ class TeamProfileViewModelTest {
     }
 
     @Test
+    fun `results hidden meanwhile leave the screen on refresh even when the matches fail`() = runTest(dispatcher) {
+        withFormEvents()
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.form.isNotEmpty())
+
+        preferences.noSpoilers = true
+        schedule.error = IOException("offline")
+        standings.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.noSpoilers)
+        assertEquals(emptyList<FormEntry>(), vm.uiState.value.form)
+        assertTrue(vm.uiState.value.recentTournaments.all { it.result == null })
+    }
+
+    @Test
+    fun `a failed refresh does not stop what was still loading`() = runTest(dispatcher) {
+        withStandings()
+        standings.gate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Content, vm.uiState.value.matchesStatus)
+        assertNull(vm.uiState.value.standing)
+
+        teams.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+        standings.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("3rd in LCK · 12-4", vm.uiState.value.standing)
+    }
+
+    @Test
     fun `no finished matches means no form, and no spoilers hides it`() = runTest(dispatcher) {
         schedule.pages[lckFilter to null] = SchedulePage(
             events = listOf(event("u1", "2026-11-20T10:00:00Z", MatchState.UNSTARTED, "Dplus KIA", "T1")),
@@ -912,7 +1033,11 @@ class TeamProfileViewModelTest {
         val standingsRequests = mutableListOf<String>()
         var error: Throwable? = null
 
+        /** When set, getTournaments suspends on it. */
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun getTournaments(leagueId: String): List<Tournament> {
+            gate?.await()
             error?.let { throw it }
             return tournaments[leagueId].orEmpty()
         }

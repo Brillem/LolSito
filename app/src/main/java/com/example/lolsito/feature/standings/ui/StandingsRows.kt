@@ -4,6 +4,7 @@ import com.example.lolsito.core.model.MatchResultDisplay
 import com.example.lolsito.core.model.MatchState
 import com.example.lolsito.core.model.UniqueKeys
 import com.example.lolsito.core.model.formatMatchResult
+import com.example.lolsito.core.ui.matchDescription
 import com.example.lolsito.feature.schedule.domain.isFavoriteIn
 import com.example.lolsito.feature.standings.domain.Ranking
 import com.example.lolsito.feature.standings.domain.SectionMatch
@@ -34,12 +35,26 @@ sealed interface StandingsRow {
 
         /** The row gets the favorite star: its team has one of [favoriteNames], compared as Schedule does. */
         fun isFavorite(favoriteNames: Collection<String>): Boolean = ranking.team.isFavoriteIn(favoriteNames)
+
+        /** What a screen reader says of the row, e.g. "Place 1, T1, 9 wins, 1 loss". */
+        fun description(favorite: Boolean): String = listOfNotNull(
+            ranking.ordinal?.let { "Place $it" },
+            ranking.team.name,
+            "favorite".takeIf { favorite },
+            ranking.wins?.let { if (it == 1) "1 win" else "$it wins" },
+            ranking.losses?.let { if (it == 1) "1 loss" else "$it losses" },
+        ).joinToString(", ")
     }
 
     /** Section (or section-less stage) with neither rankings nor matches yet. */
     data class EmptySection(override val key: String) : StandingsRow
 
-    data class MatchRow(override val key: String, val sectionMatch: SectionMatch) : StandingsRow {
+    data class MatchRow(
+        override val key: String,
+        val sectionMatch: SectionMatch,
+        /** No-spoilers mode hides one of its teams; see [concealingAdvancedTeams]. */
+        val concealed: Boolean = false,
+    ) : StandingsRow {
         val result: MatchResultDisplay
             get() = formatMatchResult(sectionMatch.state, sectionMatch.match.teams, sectionMatch.match.format)
 
@@ -50,8 +65,8 @@ sealed interface StandingsRow {
         /** Both teams are known, so the row shows them; otherwise it reads "TBD". */
         val hasBothTeams: Boolean get() = sectionMatch.match.teams.size >= 2
 
-        /** An undecided match (TBD) has no detail worth opening. */
-        val isNavigable: Boolean get() = hasBothTeams
+        /** An undecided match (TBD) has no detail worth opening, and one with a hidden team would give it away. */
+        val isNavigable: Boolean get() = hasBothTeams && !concealed
 
         /** Being played right now: list rows and bracket cards show "LIVE". */
         val isLive: Boolean get() = sectionMatch.state == MatchState.IN_PROGRESS
@@ -63,6 +78,21 @@ sealed interface StandingsRow {
         /** The team at [index] gets the favorite star, in list rows and bracket cards; false when there is no such team. */
         fun isFavorite(index: Int, favoriteNames: Collection<String>): Boolean =
             sectionMatch.match.teams.getOrNull(index)?.isFavoriteIn(favoriteNames) == true
+
+        /** What a screen reader says of the card; with [noSpoilers] on, that there is a result but not which. */
+        fun description(noSpoilers: Boolean, favoriteNames: Collection<String>): String {
+            val teams = sectionMatch.match.teams
+            val displayed = displayedResult(noSpoilers)
+            return matchDescription(
+                teams = teams,
+                result = displayed,
+                score = displayed.score,
+                details = emptyList(),
+                live = isLive,
+                favorites = teams.filterIndexed { index, _ -> isFavorite(index, favoriteNames) }.map { it.name },
+                resultHidden = noSpoilers && sectionMatch.state == MatchState.COMPLETED,
+            )
+        }
     }
 
     /**

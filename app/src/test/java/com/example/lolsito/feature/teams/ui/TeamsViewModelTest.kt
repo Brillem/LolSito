@@ -1,5 +1,6 @@
 package com.example.lolsito.feature.teams.ui
 
+import kotlinx.coroutines.CompletableDeferred
 import com.example.lolsito.feature.reminders.domain.MatchReminder
 import com.example.lolsito.core.preferences.MarkedMatch
 import com.example.lolsito.core.leagues.LeaguesRepository
@@ -146,6 +147,73 @@ class TeamsViewModelTest {
 
         assertEquals(LoadStatus.Content, vm.uiState.value.status)
         assertEquals(listOf("Gen.G", "T1"), vm.uiState.value.teams.map { it.name })
+    }
+
+    @Test
+    fun `refresh asks past the cache and keeps the teams on screen meanwhile`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        repository.standings["lck-now"] = standingsOf(team("KT Rolster", "KT", "9"))
+        repository.gate = CompletableDeferred()
+        vm.refresh()
+        runCurrent()
+
+        assertTrue(vm.uiState.value.isRefreshing)
+        assertEquals(LoadStatus.Content, vm.uiState.value.status)
+        assertEquals(listOf("Gen.G", "T1"), vm.uiState.value.teams.map { it.name })
+
+        repository.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(listOf("KT Rolster"), vm.uiState.value.teams.map { it.name })
+        assertEquals(listOf("lck-now"), repository.refreshes)
+    }
+
+    @Test
+    fun `a failed refresh leaves the teams as they were`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        repository.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(LoadStatus.Content, vm.uiState.value.status)
+        assertEquals(listOf("Gen.G", "T1"), vm.uiState.value.teams.map { it.name })
+    }
+
+    @Test
+    fun `picking another league during a refresh shows that league only`() = runTest(dispatcher) {
+        val vm = viewModel()
+        advanceUntilIdle()
+        repository.gate = CompletableDeferred()
+        vm.refresh()
+        runCurrent()
+
+        vm.selectLeague(LEC)
+        assertFalse(vm.uiState.value.isRefreshing)
+        repository.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(listOf("G2 Esports"), vm.uiState.value.teams.map { it.name })
+    }
+
+    @Test
+    fun `refresh does nothing before the teams were shown`() = runTest(dispatcher) {
+        repository.error = IOException("offline")
+        val vm = viewModel()
+        advanceUntilIdle()
+        repository.error = null
+
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals(emptyList<String>(), repository.refreshes)
     }
 
     private val t1 = FavoriteTeam("1", "t1", "T1", "T1", "https://img/t1.png")
@@ -667,6 +735,18 @@ class TeamsViewModelTest {
             error?.let { throw it }
             standingsRequests += tournamentId
             return standings.getValue(tournamentId)
+        }
+
+        /** Tournaments asked for past the cache. */
+        val refreshes = mutableListOf<String>()
+
+        /** When set, refreshStandings suspends on it after counting the request. */
+        var gate: CompletableDeferred<Unit>? = null
+
+        override suspend fun refreshStandings(tournamentId: String): Standings {
+            refreshes += tournamentId
+            gate?.await()
+            return getStandings(tournamentId)
         }
     }
 

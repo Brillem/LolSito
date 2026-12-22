@@ -1,10 +1,13 @@
 package com.example.lolsito.feature.schedule.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import android.text.format.DateFormat
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +32,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,14 +45,16 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.lolsito.core.model.League
 import com.example.lolsito.core.model.Match
 import com.example.lolsito.core.model.MatchOutcome
+import com.example.lolsito.core.model.MatchResultDisplay
 import com.example.lolsito.core.model.MatchState
 import com.example.lolsito.core.model.SeriesFormat
 import com.example.lolsito.core.model.SeriesType
@@ -70,17 +78,25 @@ import com.example.lolsito.core.model.TeamEmphasis
 import com.example.lolsito.core.ui.AppCard
 import com.example.lolsito.core.ui.ChevronDownIcon
 import com.example.lolsito.core.ui.GearIcon
+import com.example.lolsito.core.ui.InfoText
 import com.example.lolsito.core.ui.LOSER_ALPHA
+import com.example.lolsito.core.ui.ListEndPadding
 import com.example.lolsito.core.ui.LoadStatus
 import com.example.lolsito.core.ui.LiveBadge
 import com.example.lolsito.core.ui.MatchCard
+import com.example.lolsito.core.ui.RowChevron
 import com.example.lolsito.core.ui.Spacing
 import com.example.lolsito.core.ui.LoadStatusView
 import com.example.lolsito.core.ui.MessageView
 import com.example.lolsito.core.ui.PickerRow
 import com.example.lolsito.core.ui.PickerSheet
+import com.example.lolsito.core.ui.ScorePlate
+import com.example.lolsito.core.ui.SectionTitle
 import com.example.lolsito.core.ui.TeamLogo
 import com.example.lolsito.core.ui.WhileStarted
+import com.example.lolsito.core.ui.matchDescription
+import com.example.lolsito.core.ui.refreshActionFor
+import com.example.lolsito.core.ui.rememberActionFeedback
 import com.example.lolsito.feature.schedule.domain.ScheduleDay
 import com.example.lolsito.feature.schedule.domain.ScheduleEvent
 import com.example.lolsito.feature.schedule.domain.isFavoriteIn
@@ -92,6 +108,7 @@ import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 
 /** Container: wires the ViewModel to the stateless [ScheduleContent]. */
 @Composable
@@ -118,13 +135,18 @@ fun ScheduleScreen(
         viewModel.refreshFavorites()
         viewModel.refreshNoSpoilers()
     }
+    val feedback = rememberActionFeedback()
     CompositionLocalProvider(LocalNow provides now) {
     ScheduleContent(
         state = state,
         onToggleLeague = viewModel::toggleLeague,
         onToggleLiveOnly = viewModel::toggleLiveOnly,
         onToggleFavoritesOnly = viewModel::toggleFavoritesOnly,
-        onToggleNoSpoilers = viewModel::toggleNoSpoilers,
+        onToggleNoSpoilers = {
+            val on = !state.noSpoilers
+            viewModel.toggleNoSpoilers()
+            feedback.toggled(on, if (on) "Results hidden" else "Results shown")
+        },
         onRetry = viewModel::retry,
         onLoadOlder = viewModel::loadOlder,
         onLoadNewer = viewModel::loadNewer,
@@ -153,7 +175,7 @@ fun ScheduleContent(
     onLoadNewer: () -> Unit,
     onMatchClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    /** Pull to refresh on the lists; the loading, error and empty states do not scroll, so they do not offer it. */
+    /** Pull to refresh, on the lists and on the empty and error states. */
     onRefresh: () -> Unit = {},
     /** Opens a tournament of the "Upcoming tournaments" section in the Tournaments tab. */
     onTournamentClick: (leagueId: String, tournamentId: String) -> Unit = { _, _ -> },
@@ -177,20 +199,26 @@ fun ScheduleContent(
                 Icon(GearIcon, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        PullToRefreshBox(isRefreshing = state.isRefreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = refreshActionFor(state.status, onRetry, onRefresh),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             if (state.liveOnly) {
                 // The toggle replaces the page, so the schedule's own loading, error and empty states do not apply.
                 LiveOnlyList(state, onMatchClick)
             } else {
-                val emptyMessage = if (state.selectedLeagueIds.isEmpty()) "Select a league to see its matches"
-                else "No matches scheduled"
+                val noLeagues = state.selectedLeagueIds.isEmpty()
+                val emptyMessage = if (noLeagues) "No leagues selected" else "No matches scheduled"
+                val emptyHint = if (noLeagues) "Choose one in the leagues filter to see its matches." else "Pull down to check again."
                 if (state.status == LoadStatus.Empty && state.upcomingTournaments.isNotEmpty()) {
                     // Nothing scheduled, but tournaments are coming: show them above the empty message.
-                    EmptyWithUpcomingList(state, emptyMessage, onTournamentClick)
+                    EmptyWithUpcomingList(state, "$emptyMessage. $emptyHint", onTournamentClick)
                 } else {
                     LoadStatusView(
                         status = state.status,
                         emptyMessage = emptyMessage,
+                        emptyHint = emptyHint,
                         onRetry = onRetry,
                     ) {
                         ScheduleList(state, onLoadOlder, onLoadNewer, onMatchClick, onTournamentClick)
@@ -204,18 +232,16 @@ fun ScheduleContent(
 /** Eye at the top: open shows results, crossed out means no-spoilers mode is on and finished results are hidden. */
 @Composable
 private fun NoSpoilersToggle(noSpoilers: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(
-        onClick = onToggle,
-        modifier = modifier.semantics {
-            contentDescription = if (noSpoilers) "Show results" else "Hide results"
-            stateDescription = if (noSpoilers) "No spoilers on" else "No spoilers off"
-        },
+    IconToggleButton(
+        checked = noSpoilers,
+        onCheckedChange = { onToggle() },
+        modifier = modifier.semantics { contentDescription = "Hide results" },
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContentColor = MaterialTheme.colorScheme.inversePrimary,
+        ),
     ) {
-        Icon(
-            imageVector = if (noSpoilers) EyeOffIcon else EyeIcon,
-            contentDescription = null,
-            tint = if (noSpoilers) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Icon(imageVector = if (noSpoilers) EyeOffIcon else EyeIcon, contentDescription = null)
     }
 }
 
@@ -237,11 +263,11 @@ fun ScheduleFilterRow(
     onToggleFavoritesOnly: (() -> Unit)? = null,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    var sheetOpen by remember { mutableStateOf(false) }
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
     Row(
-        modifier = modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
-        // No end padding and tight gaps: the eye and gear buttons that follow bring their own inset.
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // Scrolls sideways, so large text or a long league name never squeezes a chip.
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.Screen, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(
             selected = liveOnly,
@@ -296,7 +322,11 @@ fun ScheduleFilterRow(
                     Text(
                         leaguesChipLabel(selectedLeagues.map { it.name }),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        softWrap = false,
+                        // The chip only counts them when several are on: a screen reader gets their names.
+                        modifier = Modifier.semantics {
+                            contentDescription = "Leagues: " + selectedLeagues.joinToString { it.name }.ifEmpty { "none" }
+                        },
                     )
                 },
                 // Logos are not tinted: they are often white on transparent, which reads on the black chip.
@@ -315,7 +345,6 @@ fun ScheduleFilterRow(
                     selected = selectedLeagues.isNotEmpty(),
                     selectedBorderColor = accent,
                 ),
-                modifier = Modifier.weight(1f, fill = false),
             )
         }
     }
@@ -328,6 +357,7 @@ fun ScheduleFilterRow(
                         label = league.name,
                         imageUrl = league.imageUrl,
                         selected = league.id in selectedIds,
+                        multiSelect = true,
                         onClick = { onToggleLeague(league.id) },
                     )
                 }
@@ -355,7 +385,7 @@ private fun LiveOnlyList(state: ScheduleUiState, onMatchClick: (String) -> Unit)
         MessageView(state.favoritesEmptyMessage ?: "No live matches right now")
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
         liveRows(state, onMatchClick)
     }
 }
@@ -378,24 +408,19 @@ private fun ScheduleList(
     // A section is shown while it has days or a paging control, which needs its header to make sense.
     val showUpcoming = state.showsSections && (state.upcomingDays.isNotEmpty() || state.canLoadNewer)
     val showResults = state.showsSections && (state.resultDays.isNotEmpty() || state.canLoadOlder)
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
         upcomingTournamentRows(state, onTournamentClick)
         state.favoritesEmptyMessage?.let { message ->
             item(key = "favorites-empty") {
-                Text(
-                    message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
+                InfoText(message, Modifier.padding(vertical = 8.dp))
             }
         }
         if (state.liveEvents.isNotEmpty()) {
-            item(key = "live-header") { SectionHeader("Live now", accent = true) }
+            item(key = "live-header") { SectionTitle("Live now", accent = true) }
             liveRows(state, onMatchClick)
         }
         if (showUpcoming) {
-            item(key = "upcoming-header") { SectionHeader("Upcoming") }
+            item(key = "upcoming-header") { SectionTitle("Upcoming") }
             dayRows(state.upcomingDays, state.zoneId, state.noSpoilers, state.favoriteNames, onMatchClick)
             item(key = "newer") {
                 PagingButton(
@@ -409,7 +434,7 @@ private fun ScheduleList(
             }
         }
         if (showResults) {
-            item(key = "results-header") { SectionHeader("Results") }
+            item(key = "results-header") { SectionTitle("Results") }
             dayRows(state.resultDays, state.zoneId, state.noSpoilers, state.favoriteNames, onMatchClick)
             item(key = "older") {
                 PagingButton(
@@ -424,12 +449,7 @@ private fun ScheduleList(
         }
         if (state.favoritesEmptyMessage == null && state.liveEvents.isEmpty() && !showUpcoming && !showResults) {
             item(key = "empty-range") {
-                Text(
-                    "No matches in this range",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                )
+                InfoText("No matches in this range", Modifier.padding(vertical = 8.dp))
             }
         }
     }
@@ -442,15 +462,10 @@ private fun EmptyWithUpcomingList(
     emptyMessage: String,
     onTournamentClick: (leagueId: String, tournamentId: String) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = ListEndPadding) {
         upcomingTournamentRows(state, onTournamentClick)
         item(key = "empty-message") {
-            Text(
-                emptyMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-            )
+            InfoText(emptyMessage, Modifier.padding(vertical = 8.dp))
         }
     }
 }
@@ -461,7 +476,7 @@ private fun LazyListScope.upcomingTournamentRows(
     onTournamentClick: (leagueId: String, tournamentId: String) -> Unit,
 ) {
     if (state.upcomingTournaments.isEmpty()) return
-    item(key = "upcoming-tournaments-header") { SectionHeader("Upcoming tournaments") }
+    item(key = "upcoming-tournaments-header") { SectionTitle("Upcoming tournaments") }
     items(state.upcomingTournaments, key = { "upcoming-tournament:${it.tournamentId}" }) { tournament ->
         UpcomingTournamentRow(tournament, state.zoneId, onClick = { onTournamentClick(tournament.leagueId, tournament.tournamentId) })
     }
@@ -484,30 +499,37 @@ private fun UpcomingTournamentRow(tournament: UpcomingTournament, zoneId: ZoneId
                 TeamLogo(tournament.leagueImageUrl, contentDescription = null, size = 32.dp)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(
-                tournament.name,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
+            // The dates go under the name when both do not fit on a line.
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    startsLabel(tournament.startDate, today),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    tournament.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
-                if (distance != null) {
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        distance,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        startsLabel(tournament.startDate, today),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
+                    if (distance != null) {
+                        Text(
+                            distance,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
+            RowChevron()
         }
     }
 }
@@ -526,7 +548,7 @@ internal fun LazyListScope.dayRows(
     isLive: (ScheduleEvent) -> Boolean = { false },
 ) {
     days.forEach { day ->
-        stickyHeader(key = day.headerKey) { DayHeader(day.date) }
+        stickyHeader(key = day.headerKey) { DayHeader(day.date, zoneId) }
         itemsIndexed(day.events, key = { index, _ -> day.keys[index] }) { _, event ->
             EventRow(event, zoneId, isLive = isLive(event), noSpoilers = noSpoilers, favoriteNames = favoriteNames, onClick = event.matchId?.let { id -> { onMatchClick(id) } })
         }
@@ -559,41 +581,49 @@ private fun PagingError(message: String) {
     )
 }
 
-private val dayFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
 private val timeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
 
+/** The weekday, month and day in the order the user's language writes them, with the year when asked. */
+private fun dayFormatter(withYear: Boolean): DateTimeFormatter {
+    val locale = Locale.getDefault()
+    val pattern = DateFormat.getBestDateTimePattern(locale, if (withYear) "EEEEMMMMdy" else "EEEEMMMMd")
+    return DateTimeFormatter.ofPattern(pattern, locale)
+}
+
+/** The heading of a day: "TODAY" and its neighbours stand out before the date (see [dayLabel]). */
 @Composable
-fun DayHeader(date: LocalDate, modifier: Modifier = Modifier) {
+fun DayHeader(date: LocalDate, zoneId: ZoneId, modifier: Modifier = Modifier) {
+    val today = (LocalNow.current ?: remember { Instant.now() }).atZone(zoneId).toLocalDate()
+    val label = remember(date, today) { dayLabel(date, today, ::dayFormatter) }
+    val relativeColor = MaterialTheme.colorScheme.onBackground
     // Opaque, since as a sticky header the cards scroll under it.
     Text(
-        text = date.format(dayFormatter).uppercase(),
+        text = buildAnnotatedString {
+            label.relative?.let { relative ->
+                withStyle(SpanStyle(color = relativeColor)) { append(relative.uppercase()) }
+                append("  ")
+            }
+            append(label.date.uppercase())
+        },
         style = LabelText.Overline,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(start = Spacing.Screen, end = Spacing.Screen, top = 12.dp, bottom = 4.dp),
-    )
-}
-
-/** Title of one of the three sections; the red one marks what is happening now. */
-@Composable
-private fun SectionHeader(title: String, modifier: Modifier = Modifier, accent: Boolean = false) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleLarge,
-        color = if (accent) MaterialTheme.colorScheme.inversePrimary else MaterialTheme.colorScheme.onBackground,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = Spacing.Screen, end = Spacing.Screen, top = 16.dp, bottom = 4.dp),
+            .padding(start = Spacing.Screen, end = Spacing.Screen, top = 12.dp, bottom = 6.dp)
+            .semantics {
+                heading()
+                // Not in capitals, which some screen readers spell out.
+                contentDescription = listOfNotNull(label.relative, label.date).joinToString(", ")
+            },
     )
 }
 
 /**
  * Scoreboard card: first team, result, second team, with the caption centered below. The result is the
- * score of a finished match, the current score and the LIVE badge of a live one, and the start time of
- * a match that has not started. The start time of a finished match goes into the caption instead; a
- * live match shows no time at all, so the time appears once, wherever it matters.
+ * score of a finished match, the current score of a live one, and the start time of a match that has not
+ * started. The start time of a finished match goes into the caption instead; a live match shows no time at
+ * all, so the time appears once, wherever it matters. A live match is outlined and says LIVE in its caption.
  */
 @Composable
 fun EventRow(
@@ -619,66 +649,92 @@ fun EventRow(
     val timeInCaption = !isLive && (score != null || !hasTeams)
     val now = LocalNow.current
     val countdown = now?.let { countdownLabel(event.startTime, it, event.state) }?.takeIf { !isLive && hasTeams }
-    val caption = listOfNotNull(
+    val details = listOfNotNull(
         time.takeIf { timeInCaption },
         event.leagueName.takeIf { it.isNotBlank() },
         event.blockName,
         result.formatLabel,
-    ).joinToString(" · ")
-    MatchCard(modifier, onClick) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                if (hasTeams) TeamCell(teams[0], result.emphasisFor(0), favorite = teams[0].isFavoriteIn(favoriteNames))
-            }
-            Column(
-                Modifier.widthIn(min = 72.dp).padding(horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+    )
+    val favorites = teams.map { it.isFavoriteIn(favoriteNames) }
+    val description = matchDescription(
+        teams = teams,
+        result = result,
+        score = score,
+        details = listOf(countdown, time.takeIf { !timeInCaption && !isLive }) + details,
+        live = isLive,
+        favorites = teams.filterIndexed { index, _ -> favorites[index] }.map { it.name },
+        resultHidden = display.resultHidden,
+    )
+    MatchCard(modifier, onClick, live = isLive) {
+        Column(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            MatchScoreboard(teams, result, favorites) {
                 when {
-                    !hasTeams -> Text("TBD", style = LabelText.Score)
-                    score != null -> Text(score, style = LabelText.Score)
-                    else -> Text(time, style = LabelText.Time)
-                }
-                if (isLive) {
-                    Spacer(Modifier.height(2.dp))
-                    LiveBadge()
+                    !hasTeams -> ScorePlate("TBD")
+                    score != null -> ScorePlate(score)
+                    else -> ScorePlate(time, style = LabelText.Time)
                 }
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (hasTeams) TeamCell(teams[1], result.emphasisFor(1), mirrored = true, favorite = teams[1].isFavoriteIn(favoriteNames))
-            }
+            MatchCaption(details.joinToString(" · "), isLive, countdown)
         }
-        if (countdown != null) {
-            val accent = MaterialTheme.colorScheme.primary
+    }
+}
+
+/** The line under a [MatchScoreboard]: the LIVE badge or the [countdown] in the accent color, then the [caption]. */
+@Composable
+internal fun MatchCaption(caption: String, live: Boolean, countdown: String? = null) {
+    if (!live && countdown == null && caption.isEmpty()) return
+    val accent = MaterialTheme.colorScheme.inversePrimary
+    Row(
+        Modifier.padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (live) LiveBadge()
+        val text = buildAnnotatedString {
+            if (countdown != null) withStyle(SpanStyle(color = accent)) { append(countdown) }
+            if (countdown != null && caption.isNotEmpty()) append(" · ")
+            append(caption)
+        }
+        if (text.isNotEmpty()) {
             Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(color = accent)) { append(countdown) }
-                    if (caption.isNotEmpty()) append(" · $caption")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        } else if (caption.isNotEmpty()) {
-            Text(
-                caption,
+                text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp),
             )
+        }
+    }
+}
+
+/** Two teams mirrored around [center], a [ScorePlate]; without two teams the plate stands alone. */
+@Composable
+internal fun MatchScoreboard(
+    teams: List<Team>,
+    result: MatchResultDisplay,
+    favorites: List<Boolean>,
+    center: @Composable () -> Unit,
+) {
+    val hasTeams = teams.size >= 2
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (hasTeams) TeamCell(teams[0], result.emphasisFor(0), favorite = favorites[0])
+        }
+        Box(Modifier.padding(horizontal = 6.dp)) { center() }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (hasTeams) TeamCell(teams[1], result.emphasisFor(1), mirrored = true, favorite = favorites[1])
         }
     }
 }
 
 /**
  * Logo and code; [mirrored] puts the code first, so the two teams of a row mirror each other around the
- * result. A [favorite] team gets a small star on the outer side, away from the result.
+ * result. The code has a minimum width, so the logos of one card stand over those of the next. A [favorite]
+ * team gets a small star on the outer side, away from the result.
  */
 @Composable
 internal fun TeamCell(team: Team, emphasis: TeamEmphasis = TeamEmphasis.NEUTRAL, mirrored: Boolean = false, favorite: Boolean = false) {
@@ -686,31 +742,24 @@ internal fun TeamCell(team: Team, emphasis: TeamEmphasis = TeamEmphasis.NEUTRAL,
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.alpha(if (emphasis == TeamEmphasis.LOSER) LOSER_ALPHA else 1f),
     ) {
-        val logo = @Composable { TeamLogo(team.imageUrl, contentDescription = team.name) }
+        // Decorative: the code next to it, or the description of the whole card, names the team.
+        val logo = @Composable { TeamLogo(team.imageUrl, contentDescription = null, size = 32.dp) }
         val code = @Composable {
             Text(
                 team.code,
                 style = LabelText.TeamCode,
                 fontWeight = if (emphasis == TeamEmphasis.WINNER) FontWeight.Bold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).widthIn(min = 48.dp),
             )
         }
-        val star = @Composable {
-            if (favorite) {
-                Icon(
-                    imageVector = StarIcon,
-                    contentDescription = "Favorite",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        }
+        val star = @Composable { if (favorite) FavoriteStar(contentDescription = null) }
         if (mirrored) {
             code()
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             logo()
             if (favorite) Spacer(Modifier.width(4.dp))
             star()
@@ -718,10 +767,21 @@ internal fun TeamCell(team: Team, emphasis: TeamEmphasis = TeamEmphasis.NEUTRAL,
             star()
             if (favorite) Spacer(Modifier.width(4.dp))
             logo()
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             code()
         }
     }
+}
+
+/** The small star next to a favorite team. Pass a null [contentDescription] where the row already says it. */
+@Composable
+internal fun FavoriteStar(modifier: Modifier = Modifier, contentDescription: String? = "Favorite") {
+    Icon(
+        imageVector = StarIcon,
+        contentDescription = contentDescription,
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(12.dp),
+    )
 }
 
 private val previewTeams = listOf(Team("T1", "T1", null, null, null), Team("Gen.G", "GEN", null, null, null))

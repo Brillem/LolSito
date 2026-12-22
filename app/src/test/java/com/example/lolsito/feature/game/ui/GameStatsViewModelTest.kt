@@ -210,6 +210,66 @@ class GameStatsViewModelTest {
     }
 
     @Test
+    fun `pull to refresh keeps the stats on screen while it loads`() = runTest(dispatcher) {
+        repository.stats = live(kills = 1)
+        val vm = GameStatsViewModel(gameId = "g1", repository = repository)
+        advanceUntilIdle()
+
+        repository.stats = live(kills = 2)
+        vm.refresh()
+        assertEquals(GameStatsUiState(LoadStatus.Content, live(kills = 1), isRefreshing = true), vm.uiState.value)
+        vm.refresh() // Already running: ignored.
+        advanceUntilIdle()
+
+        assertEquals(GameStatsUiState(LoadStatus.Content, live(kills = 2)), vm.uiState.value)
+        assertEquals(2, repository.requests.size)
+    }
+
+    @Test
+    fun `a failed or empty pull to refresh leaves the stats as they were`() = runTest(dispatcher) {
+        repository.stats = stats
+        val vm = GameStatsViewModel(gameId = "g1", repository = repository)
+        advanceUntilIdle()
+
+        repository.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(GameStatsUiState(LoadStatus.Content, stats), vm.uiState.value)
+
+        repository.error = null
+        repository.stats = null
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(GameStatsUiState(LoadStatus.Content, stats), vm.uiState.value)
+    }
+
+    @Test
+    fun `pull to refresh finds the stats of a game that had none`() = runTest(dispatcher) {
+        val vm = GameStatsViewModel(gameId = "g1", repository = repository)
+        advanceUntilIdle()
+        assertEquals(GameStatsUiState(LoadStatus.Empty), vm.uiState.value)
+
+        repository.stats = live(kills = 1)
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertEquals(GameStatsUiState(LoadStatus.Content, live(kills = 1)), vm.uiState.value)
+    }
+
+    @Test
+    fun `pull to refresh does nothing while the first load runs or after it failed`() = runTest(dispatcher) {
+        repository.error = IOException("offline")
+        val vm = GameStatsViewModel(gameId = "g1", repository = repository)
+        vm.refresh()
+        advanceUntilIdle()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.status is LoadStatus.Error)
+        assertEquals(1, repository.requests.size)
+    }
+
+    @Test
     fun `no refresh is requested while the initial load is still in flight`() = runTest(dispatcher) {
         repository.stats = live(kills = 1)
         repository.gate = CompletableDeferred()

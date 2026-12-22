@@ -70,8 +70,11 @@ private fun Team.isPlaceholder(): Boolean = name.equals(TBD, ignoreCase = true) 
 
 private const val TBD = "TBD"
 
-/** The current teams of a league: those of the tournament [pickDefaultTournament] chooses for [today]. */
-suspend fun StandingsRepository.currentTeams(leagueId: String, today: LocalDate): List<TeamSummary> {
+/**
+ * The current teams of a league: those of the tournament [pickDefaultTournament] chooses for [today]. With [fresh] its
+ * standings are asked for past any cache.
+ */
+suspend fun StandingsRepository.currentTeams(leagueId: String, today: LocalDate, fresh: Boolean = false): List<TeamSummary> {
     val tournament = pickDefaultTournament(getTournaments(leagueId), today) ?: return emptyList()
-    return teamsOfStandings(getStandings(tournament.id))
+    return teamsOfStandings(if (fresh) refreshStandings(tournament.id) else getStandings(tournament.id))
 }

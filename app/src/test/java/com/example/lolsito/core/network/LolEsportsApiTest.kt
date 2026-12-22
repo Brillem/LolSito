@@ -1,14 +1,21 @@
 package com.example.lolsito.core.network
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import com.example.lolsito.testutil.Fixtures
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class LolEsportsApiTest {
 
@@ -40,6 +47,24 @@ class LolEsportsApiTest {
         assertEquals("1,2", request.url.queryParameter("leagueId"))
         assertEquals("tok", request.url.queryParameter("pageToken"))
         assertEquals(80, response.data.schedule.events.size)
+    }
+
+    @Test
+    fun `a dozen requests are on their way at once, so none waits behind the others`() = runTest {
+        val body = Fixtures.read("getLeagues.json")
+        val arrived = CountDownLatch(12)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                arrived.countDown()
+                // Nobody is answered until all have arrived; a queued request never would.
+                val allHere = arrived.await(3, TimeUnit.SECONDS)
+                return if (allHere) MockResponse.Builder().body(body).build() else MockResponse.Builder().code(503).build()
+            }
+        }
+
+        val answers = List(12) { async { runCatching { api.getLeagues() } } }.awaitAll()
+
+        assertTrue(answers.all { it.isSuccess })
     }
 
     @Test

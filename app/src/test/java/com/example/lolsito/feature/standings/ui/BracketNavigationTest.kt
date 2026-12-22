@@ -81,6 +81,23 @@ class BracketNavigationTest {
     }
 
     @Test
+    fun `a step scrolls only as far as its card needs to clear the bars`() {
+        fun scroll(cardTop: Float, viewport: Float = 600f) = stepScroll(cardTop, cardHeight = 100f, viewport, coveredTop = 50f, coveredBottom = 90f)
+
+        assertEquals(0f, scroll(50f), 0f)
+        assertEquals(0f, scroll(410f), 0f)
+        assertEquals(-30f, scroll(20f), 0f)
+        assertEquals(90f, scroll(500f), 0f)
+        // Not enough room for the card between the bars: its top wins.
+        assertEquals(150f, scroll(200f, viewport = 200f), 0f)
+    }
+
+    @Test
+    fun `a swiss round without a title is called by its number`() {
+        assertEquals(listOf("Round 1", "Round 2"), swissRoundLabels(listOf(SwissColumn("Round 1", emptyList(), emptyList()), SwissColumn(" ", emptyList(), emptyList()))))
+    }
+
+    @Test
     fun `a swiss stage opens by the same rule`() {
         fun round(vararg matches: String) = SwissColumn("Round", matches.map(::match), emptyList())
 

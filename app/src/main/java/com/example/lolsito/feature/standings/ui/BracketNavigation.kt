@@ -24,6 +24,9 @@ private val BRACKET_ROUND = Regex("""(Upper|Lower|Loser's|Losers) Bracket\s*-\s*
 /** The column a bracket opens on: the one being played, else the first with a match to play, else the last. */
 fun currentRound(columns: List<BracketColumn>): Int = currentOf(columns.map { it.matches })
 
+/** What the rounds bar calls each round of a Swiss stage: its title, or its number without one. */
+fun swissRoundLabels(rounds: List<SwissColumn>): List<String> = rounds.mapIndexed { index, round -> round.name.trim().ifEmpty { "Round ${index + 1}" } }
+
 /** The round a Swiss stage opens on, by the same rule. */
 fun currentSwissRound(rounds: List<SwissColumn>): Int = currentOf(rounds.map { it.matches })
 
@@ -70,6 +73,20 @@ fun stepSummary(path: List<BracketStep>, index: Int): String {
         else -> "Against ${opponent.code}"
     }
     return "$outcome · ${index + 1} of ${path.size}"
+}
+
+/**
+ * How far to scroll a list [viewport] tall for a card at [cardTop] to clear the bars that cover its top and bottom, 0
+ * when it already does. Without room for all of the card (a landscape phone with large text) its top goes first.
+ */
+fun stepScroll(cardTop: Float, cardHeight: Float, viewport: Float, coveredTop: Float, coveredBottom: Float): Float {
+    val above = cardTop - coveredTop
+    val below = cardTop + cardHeight - (viewport - coveredBottom)
+    return when {
+        above < 0 -> above
+        below > 0 -> minOf(below, above)
+        else -> 0f
+    }
 }
 
 /**

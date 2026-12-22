@@ -79,6 +79,7 @@ import com.example.lolsito.feature.teams.ui.TeamProfileViewModel
 import com.example.lolsito.feature.teams.ui.TeamsScreen
 import com.example.lolsito.feature.teams.ui.TeamsViewModel
 import java.time.LocalDate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -193,7 +194,8 @@ fun LolSitoApp(container: AppContainer, matchToOpen: String? = null, onMatchOpen
     val showBottomBar = showsBottomBar(barRoute)
     val cachedSince by container.offlineState.cachedSince.collectAsStateWithLifecycle()
     // Beside the content where the window is wide enough: a landscape phone has no height to give to a bar.
-    val wide = LocalConfiguration.current.screenWidthDp >= WIDE_WINDOW_DP
+    val windowWidth = LocalConfiguration.current.screenWidthDp
+    val wide = windowWidth >= WIDE_WINDOW_DP
     // Whether it takes room, not only whether it is open: with a physical keyboard it is just a small floating toolbar.
     val ime = WindowInsets.ime
     val density = LocalDensity.current
@@ -240,8 +242,10 @@ fun LolSitoApp(container: AppContainer, matchToOpen: String? = null, onMatchOpen
             Row(Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()) {
                 if (showBottomBar && wide) AppNavigationRail(isSelected, onSelect = { navController.navigateToTopLevel(it.route) })
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                    // Lines and rows longer than this are hard to follow across.
-                    AppNavHost(container, navController, Modifier.widthIn(max = MAX_CONTENT_WIDTH).fillMaxSize())
+                    // Lines and rows longer than this are hard to follow across. A landscape phone is barely wider, so
+                    // there the content keeps the whole width instead of leaving two thin margins.
+                    val maxWidth = if (windowWidth >= LIMITED_CONTENT_WINDOW_DP) MAX_CONTENT_WIDTH else Dp.Unspecified
+                    AppNavHost(container, navController, Modifier.widthIn(max = maxWidth).fillMaxSize())
                 }
             }
         }
@@ -479,6 +483,9 @@ private fun AppNavHost(container: AppContainer, navController: NavHostController
 /** From this window width the top-level destinations move from a bar to a rail at the side. */
 private const val WIDE_WINDOW_DP = 600
 private val MAX_CONTENT_WIDTH = 840.dp
+
+/** From this window width the content stops at [MAX_CONTENT_WIDTH]. */
+private const val LIMITED_CONTENT_WINDOW_DP = 1000
 
 @Composable
 private fun AppNavigationBar(isSelected: (TopLevelDestination) -> Boolean, onSelect: (TopLevelDestination) -> Unit) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -264,17 +266,19 @@ fun StandingsList(
     val shown = if (showStageHeaders) rows else rows.filterNot { it is StandingsRow.StageHeader }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val viewport = maxWidth
+        val list = rememberLazyListState()
         val brackets = shown.filterIsInstance<StandingsRow.BracketRow>().associate { row ->
-            key(row.key) { row.key to rememberBracketState(row, viewport, noSpoilers, favoriteNames) }
+            key(row.key) { row.key to rememberBracketState(row, viewport, list, noSpoilers, favoriteNames) }
         }
         val swissRounds = shown.filterIsInstance<StandingsRow.SwissRow>().associate { row ->
             key(row.key) { row.key to rememberSwissRounds(row, viewport, noSpoilers) }
         }
         val followed = brackets.values.firstOrNull { it.followed != null }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().onPlaced { coordinates -> brackets.values.forEach { it.places.list = coordinates } },
+            state = list,
             // The bar floats over the end of the list, so the list leaves its height free.
-            contentPadding = followed?.let { PaddingValues(bottom = with(LocalDensity.current) { it.barHeight.toDp() }) } ?: ListEndPadding,
+            contentPadding = followed?.let { PaddingValues(bottom = with(LocalDensity.current) { it.places.barHeight.toDp() }) } ?: ListEndPadding,
         ) {
             shown.forEachIndexed { index, row ->
                 when (row) {

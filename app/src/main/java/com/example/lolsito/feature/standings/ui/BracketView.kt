@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -79,8 +79,8 @@ internal fun BracketView(
 }
 
 /**
- * Swiss stage: one column per round, scrolling horizontally from round to round, with [SwissBar] over it. Inside a round the matches sit under the record
- * their teams had going in; with [noSpoilers] on, the round lists its matches without records.
+ * Swiss stage: one column per round, scrolling horizontally from round to round, with [SwissBar] over it. Inside a
+ * round the matches sit under the record their teams had going in; with [noSpoilers] on, the round lists its matches without records.
  */
 @Composable
 internal fun SwissView(
@@ -236,7 +236,7 @@ private fun BracketColumns(
                             favoriteNames = favoriteNames,
                             modifier = Modifier
                                 .offset(x = step * card.column, y = slot * card.top)
-                                .then(if (current) Modifier.bringIntoViewRequester(state.stepCard) else Modifier)
+                                .then(if (current) Modifier.onPlaced { state.places.stepCard = it } else Modifier)
                                 .alpha(alpha),
                             border = if (onPath) BorderStroke(if (current) 2.dp else 1.dp, accent) else null,
                             raised = current,

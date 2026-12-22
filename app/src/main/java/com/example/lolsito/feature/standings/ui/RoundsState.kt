@@ -101,7 +101,7 @@ internal fun rememberRoundsState(id: Any?, labels: List<String>, start: Int, vie
 @Composable
 internal fun rememberSwissRounds(row: StandingsRow.SwissRow, viewport: Dp, noSpoilers: Boolean): RoundsState = rememberRoundsState(
     id = row.rounds.firstOrNull()?.matches?.firstOrNull()?.key to noSpoilers,
-    labels = remember(row) { row.rounds.map { it.name } },
+    labels = remember(row) { swissRoundLabels(row.rounds) },
     start = if (noSpoilers) 0 else currentSwissRound(row.rounds),
     viewport = viewport,
 )

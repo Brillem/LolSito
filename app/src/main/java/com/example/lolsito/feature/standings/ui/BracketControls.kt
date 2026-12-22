@@ -152,8 +152,8 @@ internal fun FollowBar(state: BracketState, modifier: Modifier = Modifier) {
     Row(
         modifier
             .fillMaxWidth()
-            .onSizeChanged { state.barHeight = it.height }
-            .padding(Spacing.Screen)
+            .onSizeChanged { state.places.barHeight = it.height }
+            .padding(horizontal = Spacing.Screen, vertical = 8.dp)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest, Shapes.Card)
             .heightIn(min = 64.dp)
             .padding(start = Spacing.CardPadding),

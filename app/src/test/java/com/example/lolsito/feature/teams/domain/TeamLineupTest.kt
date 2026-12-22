@@ -152,18 +152,31 @@ class TeamLineupTest {
     }
 
     @Test
-    fun `a lineup player missing from the roster is ignored`() {
+    fun `a role whose starter left the team is filled with the current players of that role`() {
         val split = splitRoster(roster, setOf("1", "2", "3", "4", "ghost"))!!
-        assertEquals(listOf(top, jungle, mid, bottom), split.starters)
-        assertEquals(listOf(support, noId), split.rest.single { it.role == PlayerRole.SUPPORT }.players)
+        assertEquals(listOf(top, jungle, mid, bottom, support, noId), split.starters)
+        assertEquals(listOf(RoleGroup(PlayerRole.TOP, listOf(subTop)), RoleGroup(PlayerRole.MID, listOf(subMid))), split.rest)
     }
 
     @Test
-    fun `fewer than five matches still show the ones that match`() {
+    fun `one starter left keeps their role alone and opens every other role`() {
         val split = splitRoster(roster, setOf("7"))!!
-        assertEquals(listOf(subMid), split.starters)
-        assertEquals(listOf(PlayerRole.TOP, PlayerRole.JUNGLE, PlayerRole.MID, PlayerRole.BOTTOM, PlayerRole.SUPPORT), split.rest.map { it.role })
-        assertEquals(listOf(mid), split.rest.single { it.role == PlayerRole.MID }.players)
+        assertEquals(roster.flatMap { it.players } - mid, split.starters)
+        assertEquals(listOf(RoleGroup(PlayerRole.MID, listOf(mid))), split.rest)
+    }
+
+    @Test
+    fun `a role with nobody in the roster stays empty`() {
+        val split = splitRoster(roster.filterNot { it.role == PlayerRole.SUPPORT }, setOf("1", "2", "3", "4", "ghost"))!!
+        assertEquals(listOf(top, jungle, mid, bottom), split.starters)
+    }
+
+    @Test
+    fun `players without a known role never fill a role`() {
+        val coach = Player("9", "Coach", null, null, null, PlayerRole.OTHER)
+        val split = splitRoster(roster + RoleGroup(PlayerRole.OTHER, listOf(coach)), setOf("1", "2", "3", "4", "5"))!!
+        assertEquals(listOf(top, jungle, mid, bottom, support), split.starters)
+        assertEquals(RoleGroup(PlayerRole.OTHER, listOf(coach)), split.rest.last())
     }
 
     @Test

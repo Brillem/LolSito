@@ -1,9 +1,12 @@
 package com.example.lolsito.feature.match.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
@@ -23,10 +28,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,15 +44,26 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.example.lolsito.core.model.MatchResultDisplay
+import com.example.lolsito.core.ui.ListEndPadding
+import com.example.lolsito.core.ui.RowChevron
+import com.example.lolsito.core.ui.ScorePlate
+import com.example.lolsito.core.ui.asGlow
+import com.example.lolsito.core.ui.matchDescription
+import com.example.lolsito.core.ui.topBarGlow
 import com.example.lolsito.feature.teams.ui.BellIcon
 import com.example.lolsito.feature.teams.ui.BellOutlineIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +111,7 @@ import com.example.lolsito.feature.match.domain.Meeting
 import com.example.lolsito.feature.match.domain.TeamForm
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import com.example.lolsito.feature.match.domain.MatchGame
@@ -173,21 +194,37 @@ fun MatchDetailContent(
     reminderButton: MatchReminderButton? = null,
     onToggleReminder: () -> Unit = {},
 ) {
+    val listState = rememberLazyListState()
+    val teams = (state as? MatchDetailUiState.Content)?.detail?.teams.orEmpty()
+    val accents = rememberTeamAccent(teams.getOrNull(0)?.imageUrl) to rememberTeamAccent(teams.getOrNull(1)?.imageUrl)
+    val background = MaterialTheme.colorScheme.background
     Column(modifier.fillMaxSize()) {
-        AppTopBar("Match", onBack)
-        when (state) {
-            MatchDetailUiState.Loading -> MatchDetailSkeleton()
-            is MatchDetailUiState.Error -> ErrorView(state.message, onRetry)
-            is MatchDetailUiState.Content -> PullToRefreshBox(
-                isRefreshing = isRefreshing,
-                onRefresh = onRefresh,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                MatchDetailBody(
+        AppTopBar(
+            "Match",
+            onBack,
+            modifier = Modifier.topBarGlow(listState, background) { scrolled ->
+                drawRect(sideGlow(accents))
+                // The header's own glow starts to fade a third of the way down.
+                val faded = ((scrolled - GLOW_FADE_START) / (1f - GLOW_FADE_START)).coerceIn(0f, 1f)
+                if (faded > 0f) drawRect(background.copy(alpha = faded))
+            },
+            containerColor = Color.Transparent,
+        )
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = if (state is MatchDetailUiState.Error) onRetry else onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            when (state) {
+                MatchDetailUiState.Loading -> MatchDetailSkeleton()
+                is MatchDetailUiState.Error -> ErrorView(state.message, onRetry)
+                is MatchDetailUiState.Content -> MatchDetailBody(
                     state,
+                    listState,
+                    accents,
                     // Hidden results hide the history too, whatever state it is in.
                     if (state.resultsHidden) MatchHistoryUiState.None else history,
-                    state.calendarEvent(startTime),
+                    startTime,
                     onShowResult,
                     onGameClick,
                     onTeamClick,
@@ -206,8 +243,10 @@ fun MatchDetailContent(
 @Composable
 private fun MatchDetailBody(
     content: MatchDetailUiState.Content,
+    listState: LazyListState,
+    accents: Pair<Color, Color>,
     history: MatchHistoryUiState,
-    calendarEvent: CalendarEvent?,
+    startTime: Instant?,
     onShowResult: () -> Unit,
     onGameClick: (GameStatsLink) -> Unit,
     onTeamClick: (String) -> Unit,
@@ -219,33 +258,24 @@ private fun MatchDetailBody(
 ) {
     val detail = content.detail
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize()) {
+    val calendarEvent = content.calendarEvent(startTime)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = ListEndPadding) {
+        item(key = "header") { MatchHeader(content, startTime, accents, onTeamClick) }
         content.liveLink?.let { live ->
             item(key = "watch-live") {
-                Button(
-                    onClick = { context.openWatchLink(live) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp),
-                ) { Text("Watch live") }
+                Button(onClick = { context.openWatchLink(live) }, modifier = Modifier.actionMargins()) {
+                    ActionLabel(PlayIcon, "Watch live")
+                }
             }
         }
-        item(key = "header") { MatchHeader(content, onTeamClick) }
-        if (reminderButton != null) {
-            item(key = "remind-me") { RemindMeButton(reminderButton, onToggleReminder) }
-        }
-        if (calendarEvent != null) {
-            item(key = "add-to-calendar") {
-                OutlinedButton(
-                    onClick = { context.addToCalendar(calendarEvent) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp),
-                ) { Text("Add to calendar") }
+        if (reminderButton != null || calendarEvent != null) {
+            item(key = "before-start") {
+                BeforeStartActions(reminderButton, onToggleReminder, onAddToCalendar = calendarEvent?.let { { context.addToCalendar(it) } })
             }
         }
         if (content.resultsHidden) {
             item(key = "show-result") {
-                OutlinedButton(
-                    onClick = onShowResult,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp),
-                ) { Text("Show result") }
+                OutlinedButton(onClick = onShowResult, modifier = Modifier.actionMargins()) { Text("Show result") }
             }
         }
         if (content.showsGames) {
@@ -328,33 +358,43 @@ private fun HistoryStatus(history: MatchHistoryUiState, onRetry: () -> Unit) {
     }
 }
 
+/** A button as wide as the screen's cards. */
+private fun Modifier.actionMargins(): Modifier = fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 4.dp)
+
+/** An icon before the text of a button. */
+@Composable
+private fun ActionLabel(icon: ImageVector, text: String, tint: Color = LocalContentColor.current) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(text, textAlign = TextAlign.Center)
+}
+
 /**
- * Loading state of the whole screen, shaped like it: the two team logos around the score, then a title and
- * three game cards.
- */
-/**
- * "Remind me" with an outlined bell, or "Reminder set" with a filled one once the match is marked; tapping it
- * again removes the reminder. The notice, if any, says why it could not be set.
+ * What a series still to be played offers, side by side, or one under the other with large text: "Remind me" with an
+ * outlined bell, or "Reminder set" with a filled one once the match is marked (tapping it again removes the reminder),
+ * and "Add to calendar". Either may be missing. The reminder's notice, if any, says why it could not be set.
  */
 @Composable
-private fun RemindMeButton(button: MatchReminderButton, onToggle: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen, vertical = 8.dp)) {
-        OutlinedButton(
-            onClick = onToggle,
-            modifier = Modifier.fillMaxWidth().semantics {
-                stateDescription = if (button.isSet) "Reminder set" else "No reminder"
-            },
+private fun BeforeStartActions(reminder: MatchReminderButton?, onToggleReminder: () -> Unit, onAddToCalendar: (() -> Unit)?) {
+    Column(Modifier.actionMargins()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.CardGap),
+            maxItemsInEachRow = if (LocalDensity.current.fontScale > SIDE_BY_SIDE_MAX_FONT_SCALE) 1 else 2,
         ) {
-            Icon(
-                imageVector = if (button.isSet) BellIcon else BellOutlineIcon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = if (button.isSet) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(if (button.isSet) "Reminder set" else "Remind me")
+            // The label and the bell say whether it is set.
+            if (reminder != null) {
+                OutlinedButton(onClick = onToggleReminder, modifier = Modifier.weight(1f), contentPadding = ACTION_PADDING) {
+                    if (reminder.isSet) ActionLabel(BellIcon, "Reminder set", tint = MaterialTheme.colorScheme.inversePrimary)
+                    else ActionLabel(BellOutlineIcon, "Remind me")
+                }
+            }
+            if (onAddToCalendar != null) {
+                OutlinedButton(onClick = onAddToCalendar, modifier = Modifier.weight(1f), contentPadding = ACTION_PADDING) {
+                    ActionLabel(CalendarAddIcon, "Add to calendar")
+                }
+            }
         }
-        button.notice?.let { notice ->
+        reminder?.notice?.let { notice ->
             Text(
                 notice,
                 style = MaterialTheme.typography.bodySmall,
@@ -365,6 +405,15 @@ private fun RemindMeButton(button: MatchReminderButton, onToggle: () -> Unit) {
     }
 }
 
+private const val SIDE_BY_SIDE_MAX_FONT_SCALE = 1.2f
+
+/** Narrower than the default, so two buttons with an icon fit side by side on a small phone. */
+private val ACTION_PADDING = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+
+/**
+ * Loading state of the whole screen, shaped like it: the two team logos around the score, then a title and
+ * three game cards.
+ */
 @Composable
 private fun MatchDetailSkeleton(modifier: Modifier = Modifier) {
     SkeletonScreen(modifier) {
@@ -374,11 +423,11 @@ private fun MatchDetailSkeleton(modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                SkeletonBlock(Modifier.size(56.dp), CircleShape)
+                SkeletonBlock(Modifier.size(64.dp), CircleShape)
                 Spacer(Modifier.width(32.dp))
-                SkeletonBlock(Modifier.size(width = 72.dp, height = 32.dp))
+                SkeletonBlock(Modifier.size(width = 88.dp, height = 44.dp))
                 Spacer(Modifier.width(32.dp))
-                SkeletonBlock(Modifier.size(56.dp), CircleShape)
+                SkeletonBlock(Modifier.size(64.dp), CircleShape)
             }
             SkeletonBlock(
                 Modifier.padding(start = Spacing.Screen, top = 16.dp, bottom = 8.dp).size(width = 96.dp, height = 20.dp),
@@ -401,7 +450,7 @@ fun TeamFormRow(form: TeamForm, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TeamLogo(form.team.imageUrl, contentDescription = form.team.name, size = 28.dp)
+        TeamLogo(form.team.imageUrl, contentDescription = null, size = 28.dp)
         Text(
             form.team.code,
             style = LabelText.TeamCode,
@@ -409,7 +458,7 @@ fun TeamFormRow(form: TeamForm, modifier: Modifier = Modifier) {
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp).width(56.dp),
+            modifier = Modifier.padding(start = 8.dp).widthIn(min = 56.dp).semantics { contentDescription = form.team.name },
         )
         if (form.entries.isEmpty()) {
             Text(
@@ -429,41 +478,40 @@ fun TeamFormRow(form: TeamForm, modifier: Modifier = Modifier) {
  */
 @Composable
 fun MeetingRow(meeting: Meeting, teams: List<Team>, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .cardMargins()
-            .clip(Shapes.Card)
-            .clickable(onClickLabel = "View match", onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                MeetingTeamCode(teams.getOrNull(0), meeting.winnerIndex, index = 0)
+    val caption = listOfNotNull(
+        meetingDateFormatter.format(meeting.date),
+        meeting.leagueName.takeIf { it.isNotBlank() },
+    )
+    val description = matchDescription(
+        teams = teams,
+        result = MatchResultDisplay(meeting.score, meeting.winnerIndex, formatLabel = null),
+        score = meeting.score,
+        details = caption,
+    )
+    AppCard(modifier = modifier.fillMaxWidth().cardMargins(), onClick = onClick, onClickLabel = "View match") {
+        Column(
+            Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = description },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    MeetingTeamCode(teams.getOrNull(0), meeting.winnerIndex, index = 0)
+                }
+                ScorePlate(meeting.score ?: "vs")
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    MeetingTeamCode(teams.getOrNull(1), meeting.winnerIndex, index = 1)
+                }
             }
             Text(
-                meeting.score ?: "vs",
-                style = LabelText.Score,
+                caption.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 72.dp).padding(horizontal = 8.dp),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp),
             )
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                MeetingTeamCode(teams.getOrNull(1), meeting.winnerIndex, index = 1)
-            }
         }
-        val caption = listOfNotNull(
-            meetingDateFormatter.format(meeting.date),
-            meeting.leagueName.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-        Text(
-            caption,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
     }
 }
 
@@ -483,34 +531,34 @@ private fun MeetingTeamCode(team: Team?, winnerIndex: Int?, index: Int) {
 
 private val meetingDateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
 
+private val startFormatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+
+/**
+ * The two teams around the score, under the league and format and over the start time, when it is known. A series
+ * being played carries the LIVE badge, and a screen reader announces its score whenever it changes.
+ */
 @Composable
 fun MatchHeader(
     content: MatchDetailUiState.Content,
+    startTime: Instant?,
+    accents: Pair<Color, Color>,
     onTeamClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val detail = content.detail
     val result = content.displayedResult
-    val firstAccent = rememberTeamAccent(detail.teams.getOrNull(0)?.imageUrl)
-    val secondAccent = rememberTeamAccent(detail.teams.getOrNull(1)?.imageUrl)
     val background = MaterialTheme.colorScheme.background
     Column(
         modifier
             .fillMaxWidth()
             // Each team's color glows from its side and fades out towards the middle and the bottom.
             .drawBehind {
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to firstAccent.copy(alpha = firstAccent.alpha * ACCENT_GLOW_ALPHA),
-                        0.5f to Color.Transparent,
-                        1f to secondAccent.copy(alpha = secondAccent.alpha * ACCENT_GLOW_ALPHA),
-                    ),
-                )
-                drawRect(Brush.verticalGradient(0.35f to Color.Transparent, 1f to background))
+                drawRect(sideGlow(accents))
+                drawRect(Brush.verticalGradient(GLOW_FADE_START to background.copy(alpha = 0f), 1f to background))
             }
-            .padding(16.dp),
+            .padding(start = Spacing.Screen, end = Spacing.Screen, bottom = Spacing.Screen),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val meta = listOfNotNull(
             detail.leagueName.takeIf { it.isNotBlank() },
@@ -518,34 +566,70 @@ fun MatchHeader(
             result.formatLabel,
         ).joinToString(" · ")
         if (meta.isNotEmpty()) {
-            Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                meta,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
         val teams = detail.teams
         if (teams.size >= 2) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HeaderTeam(teams[0], result.emphasisFor(0), onTeamClick, Modifier.weight(1f))
-                Text(
-                    text = content.headerLabel,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (content.headerIsLive) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                HeaderScore(content)
                 HeaderTeam(teams[1], result.emphasisFor(1), onTeamClick, Modifier.weight(1f))
             }
         } else {
             Text("TBD", style = MaterialTheme.typography.headlineSmall)
         }
+        if (startTime != null) {
+            Text(
+                startTime.atZone(ZoneId.systemDefault()).format(startFormatter),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
-/** How strong a team's color is at the edge of the match header. */
-private const val ACCENT_GLOW_ALPHA = 0.38f
+@Composable
+private fun HeaderScore(content: MatchDetailUiState.Content) {
+    val description = content.headerDescription
+    val scored = content.headerLabel != "vs"
+    Column(
+        Modifier
+            .padding(horizontal = 8.dp)
+            .clearAndSetSemantics {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            content.headerLabel,
+            style = if (scored) LabelText.ScoreLarge else MaterialTheme.typography.headlineMedium,
+            color = if (scored) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (content.headerIsLive) LiveBadge()
+    }
+}
 
+/** Each team's color at its own edge, gone in the middle. */
+private fun sideGlow(accents: Pair<Color, Color>): Brush = Brush.horizontalGradient(
+    0f to accents.first.asGlow(),
+    0.5f to Color.Transparent,
+    1f to accents.second.asGlow(),
+)
+
+/** Where, down the header, its glow starts to fade into the background. */
+private const val GLOW_FADE_START = 0.35f
+
+/** Logo over code; opens the team's profile, unless there is none to open. */
 @Composable
 private fun HeaderTeam(
     team: Team,
@@ -556,22 +640,27 @@ private fun HeaderTeam(
     val profileId = team.profileId()
     Column(
         modifier
-            .alpha(if (emphasis == TeamEmphasis.LOSER) LOSER_ALPHA else 1f)
+            .clip(Shapes.Card)
             .then(
                 if (profileId != null) {
-                    Modifier.clickable(onClickLabel = "View team", onClick = { onTeamClick(profileId) })
+                    Modifier.clickable(onClickLabel = "View team", role = Role.Button, onClick = { onTeamClick(profileId) })
                 } else {
                     Modifier
                 },
-            ),
+            )
+            .clearAndSetSemantics { contentDescription = team.name }
+            .padding(vertical = 4.dp)
+            .alpha(if (emphasis == TeamEmphasis.LOSER) LOSER_ALPHA else 1f),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        TeamLogo(team.imageUrl, contentDescription = team.name, size = 56.dp)
+        TeamLogo(team.imageUrl, contentDescription = null, size = 64.dp)
         Spacer(Modifier.height(4.dp))
         Text(
             team.code,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = if (emphasis == TeamEmphasis.WINNER) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -597,7 +686,7 @@ private fun GameWinner(winner: Team, seriesScore: String?) {
 }
 
 /**
- * One game of the series as a card: its name and each team's side, its state, a Watch button when it has a VOD
+ * One game of the series as a card: its name and each team's side, its state, a play button when it has a VOD
  * ([onWatch]) and a chevron when it opens its stats ([onClick]).
  */
 @Composable
@@ -613,11 +702,9 @@ fun GameRow(
     outcome: GameOutcome? = null,
 ) {
     AppCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .cardMargins()
-            .clip(Shapes.Card)
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "View stats", onClick = onClick) else Modifier),
+        modifier = modifier.fillMaxWidth().cardMargins(),
+        onClick = onClick,
+        onClickLabel = "View stats",
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -649,19 +736,40 @@ fun GameRow(
                 }
             }
             if (onWatch != null) {
-                OutlinedButton(onClick = onWatch, modifier = Modifier.padding(start = 8.dp)) { Text("Watch") }
-            }
-            if (onClick != null) {
-                Text(
-                    "›",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                OutlinedIconButton(
+                    onClick = onWatch,
                     modifier = Modifier.padding(start = 8.dp),
-                )
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Icon(
+                        PlayIcon,
+                        contentDescription = "Watch game ${game.number}",
+                        tint = MaterialTheme.colorScheme.inversePrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
+            if (onClick != null) RowChevron()
         }
     }
 }
+
+/** Material "play arrow". Drawn here because the project has no icon library. */
+private val PlayIcon: ImageVector =
+    ImageVector.Builder("Play", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(pathData = addPathNodes("M8,5v14l11,-7z"), fill = SolidColor(Color.Black))
+        .build()
+
+/** A calendar page with a plus. Drawn here because the project has no icon library. */
+private val CalendarAddIcon: ImageVector =
+    ImageVector.Builder("CalendarAdd", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = addPathNodes(
+                "M19,4h-1V2h-2v2H8V2H6v2H5C3.89,4 3,4.9 3,6v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2V6C21,4.9 20.1,4 19,4zM19,20H5V10h14V20zM19,8H5V6h14V8zM11,11.5h2v2.5h2.5v2H13v2.5h-2V16H8.5v-2H11z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
+        .build()
 
 /** Opens [link] in the provider app or the browser; does nothing when no app can handle it. */
 private fun Context.openWatchLink(link: WatchLink) {

@@ -103,11 +103,36 @@ class MatchDetailDisplayTest {
     }
 
     @Test
-    fun `an in progress series shows LIVE in the header when results are shown`() {
+    fun `an in progress series shows its current score and is live when results are shown`() {
         val shown = content(hidden = false, state = MatchState.IN_PROGRESS)
 
-        assertEquals("LIVE", shown.headerLabel)
+        assertEquals("2 - 0", shown.headerLabel)
         assertEquals(true, shown.headerIsLive)
+        assertEquals(null, shown.displayedResult.winnerIndex)
+    }
+
+    @Test
+    fun `an in progress series without a known score reads vs and is live`() {
+        val detail = detail(MatchState.IN_PROGRESS)
+        val shown = MatchDetailUiState.Content(detail.copy(teams = detail.teams.map { it.copy(gameWins = null) }))
+
+        assertEquals("vs", shown.headerLabel)
+        assertEquals(true, shown.headerIsLive)
+        assertEquals("Live", shown.headerDescription)
+    }
+
+    @Test
+    fun `the header says the score with the teams' names`() {
+        assertEquals("Final, T1 2, Gen.G 0", content(hidden = false).headerDescription)
+        assertEquals("Live, T1 2, Gen.G 0", content(hidden = false, state = MatchState.IN_PROGRESS).headerDescription)
+        assertEquals("Not started", content(hidden = false, state = MatchState.UNSTARTED).headerDescription)
+    }
+
+    @Test
+    fun `with results hidden the header says nothing of the score nor that the series is over`() {
+        assertEquals("Result hidden", content(hidden = true).headerDescription)
+        assertEquals("Result hidden", content(hidden = true, state = MatchState.IN_PROGRESS).headerDescription)
+        assertEquals("Not started", content(hidden = true, state = MatchState.UNSTARTED).headerDescription)
     }
 
     @Test

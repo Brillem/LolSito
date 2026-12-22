@@ -62,12 +62,14 @@ import kotlinx.coroutines.launch
 /**
  * A rounded surface a step lighter than the black background: the container of anything shown as a
  * card. It fills the width it is given and adds no outer margin; [MatchCard] is the list version with
- * margins. Not clickable without [onClick]; with it, a screen reader is told it is a [role]. [border] outlines it.
+ * margins. Not clickable without [onClick]; with it, a screen reader is told it is a [role] and what [onClickLabel] says it does. [border]
+ * outlines it.
  */
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     contentPadding: PaddingValues = PaddingValues(Spacing.CardPadding),
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     border: BorderStroke? = null,
@@ -79,7 +81,7 @@ fun AppCard(
             .clip(Shapes.Card)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .then(if (border != null) Modifier.border(border, Shapes.Card) else Modifier)
-            .then(if (onClick != null) Modifier.clickable(role = role, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = role, onClick = onClick) else Modifier)
             .padding(contentPadding),
         horizontalAlignment = horizontalAlignment,
         content = content,

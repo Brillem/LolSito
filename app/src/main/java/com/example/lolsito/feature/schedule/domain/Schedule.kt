@@ -51,6 +51,12 @@ data class ScheduleDay(val date: LocalDate, val events: List<ScheduleEvent>, val
 
 interface ScheduleRepository {
     suspend fun getSchedule(leagueIds: List<String>, pageToken: String?): SchedulePage
+
+    /**
+     * The first page of [leagueIds] as last received, however long ago, without using the network; null when none
+     * is stored for that same filter.
+     */
+    suspend fun getStoredSchedule(leagueIds: List<String>): SchedulePage? = null
 }
 
 /** Matches being played right now, across all leagues. */

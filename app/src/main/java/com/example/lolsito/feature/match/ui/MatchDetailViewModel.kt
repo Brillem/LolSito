@@ -418,12 +418,14 @@ class MatchDetailViewModel(
         }
     }
 
-    /** Fetches the history events and, from the same events, this match's start time. */
+    /** Fetches the history events and, from the same events, this match's start time (known from the first page on). */
     private suspend fun readHistory(teams: List<Team>): MatchHistory {
         val events = fetchHistoryEvents(teams)
-        _startTime.value = events.firstOrNull { it.matchId == matchId }?.startTime
+        _startTime.value = startTimeIn(events)
         return buildMatchHistory(events, teams, matchId, zoneId)
     }
+
+    private fun startTimeIn(events: List<ScheduleEvent>): Instant? = events.firstOrNull { it.matchId == matchId }?.startTime
 
     private fun publishHistory() {
         _historyState.value = if (resultsHidden()) MatchHistoryUiState.None else history
@@ -431,12 +433,15 @@ class MatchDetailViewModel(
 
     /** The first schedule page for both teams, plus older ones only while a team's recent form is incomplete. */
     private suspend fun fetchHistoryEvents(teams: List<Team>): List<ScheduleEvent> {
-        val homeLeagueNames = teams.map { team -> team.profileId()?.let { teamsRepository.getTeam(it) }?.homeLeagueName }
+        val homeLeagueNames = coroutineScope {
+            teams.map { team -> async { team.profileId()?.let { teamsRepository.getTeam(it) }?.homeLeagueName } }.awaitAll()
+        }
         val leagues = if (homeLeagueNames.any { !it.isNullOrBlank() }) leaguesRepository.getLeagues() else emptyList()
         val leagueIds = matchHistoryLeagueIds(homeLeagueNames.map { homeLeagueId(leagues, it) })
         val names = teams.map { it.name }
         var page = scheduleRepository.getSchedule(leagueIds, pageToken = null)
         var events = mergeEvents(emptyList(), page.events)
+        startTimeIn(events)?.let { _startTime.value = it } // "Remind me" does not wait for the older pages.
         var olderPages = 0
         while (olderPages < MAX_OLDER_HISTORY_PAGES && needsOlderHistory(events, names, matchId)) {
             val token = page.olderToken ?: break

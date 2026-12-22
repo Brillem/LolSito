@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.lolsito.core.leagues.LeaguesRepository
 import com.example.lolsito.core.model.League
+import com.example.lolsito.core.model.MatchState
 import com.example.lolsito.core.model.UniqueKeys
 import com.example.lolsito.core.polling.LIVE_SECTION_POLL_INTERVAL
 import com.example.lolsito.core.polling.pollWhile
@@ -22,6 +23,8 @@ import com.example.lolsito.feature.standings.domain.StandingsRepository
 import com.example.lolsito.feature.teams.domain.InternationalLeagues
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -127,6 +130,9 @@ data class ScheduleUiState(
  * and of the international ones that start after today ([loadUpcomingTournaments]). It never changes the
  * status or the lists, and a failure just leaves it empty.
  *
+ * The first load shows the copy stored by the last launch at once, when there is one for the restored selection
+ * ([showStored]), and replaces it as soon as the network answers. If that fails, the error shows as usual.
+ *
  * The selection is saved in [preferences] on every
  * toggle and restored once, before the first schedule request, so a stored selection never costs a
  * request for the default one. Preferences failures are ignored: the screen works with the defaults.
@@ -139,7 +145,7 @@ class ScheduleViewModel(
     private val zoneId: ZoneId,
     private val standingsRepository: StandingsRepository,
     private val clock: Clock,
-    defaultLeagueIds: Set<String> = setOf(DEFAULT_LEAGUE_ID),
+    private val defaultLeagueIds: Set<String> = setOf(DEFAULT_LEAGUE_ID),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScheduleUiState(selectedLeagueIds = defaultLeagueIds, zoneId = zoneId))
@@ -166,6 +172,9 @@ class ScheduleViewModel(
 
     /** True once the stored selection was applied or superseded (a user toggle, or nothing usable stored). */
     private var selectionRestored = false
+
+    /** True once the leagues came from [LeaguesRepository.getLeagues]; the ones of the stored copy do not count. */
+    private var leaguesLoaded = false
 
     /** The live request does not depend on the selection, so it starts first and runs beside the schedule. */
     init {
@@ -356,13 +365,23 @@ class ScheduleViewModel(
             try {
                 restoreNoSpoilers()
                 restoreFavorites()
-                if (_uiState.value.leagues.isEmpty()) {
-                    val leagues = leaguesRepository.getLeagues()
-                    // One update, so the chips never show the default selection next to the real leagues.
-                    val restored = if (selectionRestored) null else readStoredSelection(leagues)
-                    _uiState.update {
-                        it.copy(leagues = leagues, selectedLeagueIds = restored ?: it.selectedLeagueIds).withSections()
+                if (!leaguesLoaded) {
+                    val leagues = coroutineScope {
+                        val request = async { leaguesRepository.getLeagues() }
+                        try {
+                            showStored()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            // The stored copy is a nicety: without it the first load is simply as before.
+                        }
+                        request.await()
                     }
+                    // One update, so the chips never show the default selection next to the real leagues.
+                    val selected = currentSelection(leagues)
+                    selectionRestored = true
+                    leaguesLoaded = true
+                    _uiState.update { it.copy(leagues = leagues, selectedLeagueIds = selected).withSections() }
                 }
                 val selected = _uiState.value.selectedLeagueIds
                 loadUpcoming()
@@ -378,13 +397,38 @@ class ScheduleViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update { it.copy(status = LoadStatus.Error(e.toUserMessage())) }
+                events = emptyList()
+                _uiState.update { it.copy(status = LoadStatus.Error(e.toUserMessage())).withSections() }
             }
         }
     }
 
     /**
-     * The stored selection restricted to ids that are still in [leagues], or null to keep the current
+     * Shows the stored copy of the schedule of the current selection, if any, while the first load goes on.
+     * It can be days old, so only what is still true shows: finished matches, and unstarted ones whose time has not
+     * come. Its page tokens are not used, so it offers no paging.
+     */
+    private suspend fun showStored() {
+        val leagues = leaguesRepository.getStoredLeagues() ?: return
+        val selected = currentSelection(leagues)
+        if (selected.isEmpty()) return
+        val page = repository.getStoredSchedule(selected.sorted()) ?: return
+        val now = clock.instant()
+        val stillTrue = page.events.filter {
+            it.state == MatchState.COMPLETED || (it.state == MatchState.UNSTARTED && it.startTime.isAfter(now))
+        }
+        if (stillTrue.isEmpty()) return
+        events = mergeEvents(emptyList(), stillTrue)
+        _uiState.update { it.copy(leagues = leagues, selectedLeagueIds = selected) }
+        publish()
+    }
+
+    /** What the user toggled if they did, else the stored selection, else the default one. */
+    private suspend fun currentSelection(leagues: List<League>): Set<String> =
+        if (selectionRestored) _uiState.value.selectedLeagueIds else readStoredSelection(leagues) ?: defaultLeagueIds
+
+    /**
+     * The stored selection restricted to ids that are still in [leagues], or null to use the default
      * one: nothing stored, unreadable, or none of the stored ids exist any more. A stored empty set
      * (everything deselected) is kept as is. Runs before the first request, in the same job.
      */
@@ -396,7 +440,6 @@ class ScheduleViewModel(
         } catch (e: Exception) {
             null
         }
-        selectionRestored = true
         if (stored == null) return null
         val known = leagues.mapTo(HashSet()) { it.id }
         val usable = stored.filterTo(HashSet()) { it in known }

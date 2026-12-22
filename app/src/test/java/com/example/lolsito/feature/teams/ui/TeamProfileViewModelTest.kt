@@ -644,7 +644,7 @@ class TeamProfileViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("new" to T1_ID, "old" to T1_ID), lineups.requests)
-        assertEquals(listOf(faker), vm.uiState.value.lineup?.starters)
+        assertEquals(listOf(zeus, faker), vm.uiState.value.lineup?.starters)
     }
 
     @Test
@@ -681,7 +681,7 @@ class TeamProfileViewModelTest {
         lineups.answers["p1"] = { setOf("f") }
         val vm = viewModel()
         advanceUntilIdle()
-        assertEquals(listOf(faker), vm.uiState.value.lineup?.starters)
+        assertEquals(listOf(zeus, faker), vm.uiState.value.lineup?.starters)
 
         val pending = CompletableDeferred<Set<String>?>()
         lineups.answers["p1"] = { pending.await() }

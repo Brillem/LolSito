@@ -53,12 +53,22 @@ class ScheduleViewModelTest {
     private val liveRepository = FakeLiveMatchesRepository()
     private val standingsRepository = FakeStandingsRepository()
     private var leaguesError: Throwable? = null
-    private val leaguesRepository = LeaguesRepository {
-        leaguesError?.let { throw it }
-        listOf(
-            League(WORLDS, "worlds", "Worlds", "INTERNATIONAL", null),
-            League(LCK, "lck", "LCK", "KOREA", null),
-        )
+    private val bothLeagues = listOf(
+        League(WORLDS, "worlds", "Worlds", "INTERNATIONAL", null),
+        League(LCK, "lck", "LCK", "KOREA", null),
+    )
+    private var storedLeagues: List<League>? = null
+
+    /** When set, getLeagues suspends on it. */
+    private var leaguesGate: CompletableDeferred<Unit>? = null
+    private val leaguesRepository = object : LeaguesRepository {
+        override suspend fun getLeagues(): List<League> {
+            leaguesGate?.await()
+            leaguesError?.let { throw it }
+            return bothLeagues
+        }
+
+        override suspend fun getStoredLeagues() = storedLeagues
     }
 
     @Before
@@ -1668,6 +1678,146 @@ class ScheduleViewModelTest {
         assertEquals(afterLoad * 2 + afterLoad + 1, standingsRepository.requested.size)
     }
 
+    // The stored copy at the start
+
+    /** The clock says hour 660 (see [event]). */
+    private fun storedSetUp() {
+        storedLeagues = bothLeagues
+        preferences.scheduleLeagueIds = setOf(LCK)
+        repository.stored[setOf(LCK)] = page(
+            listOf(
+                event("done", 10, MatchState.COMPLETED),
+                event("was-live", 659, MatchState.IN_PROGRESS),
+                event("should-have-started", 659),
+                event("next", 661),
+            ),
+            older = "stale-older",
+            newer = "stale-newer",
+        )
+        repository.pages[key(setOf(LCK), null)] = page(listOf(event("fresh", 21)), older = "o1")
+    }
+
+    @Test
+    fun `the stored copy shows while the leagues and the schedule are on their way`() = runTest(dispatcher) {
+        storedSetUp()
+        leaguesGate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        val stored = vm.uiState.value
+        assertEquals(LoadStatus.Content, stored.status)
+        assertEquals(setOf(LCK), stored.selectedLeagueIds)
+        assertEquals(bothLeagues, stored.leagues)
+        assertEquals(listOf("done"), stored.resultIds())
+        assertEquals(0, repository.scheduleCalls)
+
+        leaguesGate?.complete(Unit)
+        advanceUntilIdle()
+
+        val fresh = vm.uiState.value
+        assertEquals(LoadStatus.Content, fresh.status)
+        assertEquals(listOf("fresh"), fresh.upcomingIds())
+        assertTrue(fresh.resultIds().isEmpty())
+        assertTrue(fresh.canLoadOlder)
+        assertEquals(listOf(setOf(LCK) to null), repository.requests)
+    }
+
+    @Test
+    fun `the stored copy never passes an old match for a live or upcoming one, nor offers its pages`() = runTest(dispatcher) {
+        storedSetUp()
+        repository.gate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        val stored = vm.uiState.value
+        assertTrue(stored.liveEvents.isEmpty())
+        assertEquals(listOf("next"), stored.upcomingIds())
+        assertFalse(stored.canLoadOlder)
+        assertFalse(stored.canLoadNewer)
+    }
+
+    @Test
+    fun `without a usable stored copy the first load keeps showing as loading`() = runTest(dispatcher) {
+        storedSetUp()
+        repository.stored[setOf(LCK)] = page(listOf(event("was-live", 659, MatchState.IN_PROGRESS)))
+        repository.gate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(LoadStatus.Loading, vm.uiState.value.status)
+    }
+
+    @Test
+    fun `a stored copy that cannot be read does not stop the fresh one`() = runTest(dispatcher) {
+        storedSetUp()
+        repository.storedError = IllegalStateException("unreadable copy")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(LoadStatus.Content, vm.uiState.value.status)
+        assertEquals(listOf("fresh"), vm.uiState.value.upcomingIds())
+    }
+
+    @Test
+    fun `a first load that fails after the stored copy says so and leaves nothing of it`() = runTest(dispatcher) {
+        storedSetUp()
+        repository.scheduleError = IOException("boom")
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertTrue(state.status is LoadStatus.Error)
+        assertTrue(state.resultIds().isEmpty())
+    }
+
+    @Test
+    fun `the selection is checked again with the fresh leagues`() = runTest(dispatcher) {
+        storedSetUp()
+        storedLeagues = bothLeagues + League("gone", "gone", "Gone", "", null)
+        preferences.scheduleLeagueIds = setOf(LCK, "gone")
+        repository.stored[setOf(LCK, "gone")] = repository.stored.getValue(setOf(LCK))
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(setOf(LCK), vm.uiState.value.selectedLeagueIds)
+        assertEquals(bothLeagues, vm.uiState.value.leagues)
+        assertEquals(listOf(setOf(LCK) to null), repository.requests)
+    }
+
+    @Test
+    fun `a selection none of the fresh leagues has falls back to the default, not to the stored copy's`() = runTest(dispatcher) {
+        storedSetUp()
+        storedLeagues = listOf(League("gone", "gone", "Gone", "", null))
+        preferences.scheduleLeagueIds = setOf("gone")
+        repository.stored[setOf("gone")] = repository.stored.getValue(setOf(LCK))
+        repository.pages[key(setOf(WORLDS), null)] = page(listOf(event("1", 1)))
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(setOf(WORLDS), vm.uiState.value.selectedLeagueIds)
+        assertEquals(listOf(setOf(WORLDS) to null), repository.requests)
+    }
+
+    @Test
+    fun `a toggle made on the stored copy wins and the fresh leagues still load`() = runTest(dispatcher) {
+        storedSetUp()
+        storedLeagues = bothLeagues.reversed()
+        repository.pages[key(setOf(WORLDS, LCK), null)] = page(listOf(event("both", 22)))
+        leaguesGate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        vm.toggleLeague(WORLDS)
+        leaguesGate?.complete(Unit)
+        advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals(setOf(WORLDS, LCK), state.selectedLeagueIds)
+        assertEquals(bothLeagues, state.leagues)
+        assertEquals(listOf("both"), state.upcomingIds())
+        assertEquals(listOf(setOf(WORLDS, LCK) to null), repository.requests)
+    }
+
     private class FakeStandingsRepository : StandingsRepository {
         val tournaments = mutableMapOf<String, List<Tournament>>()
         val failing = mutableSetOf<String>()
@@ -1702,6 +1852,9 @@ class ScheduleViewModelTest {
         val pages = mutableMapOf<Pair<Set<String>, String?>, SchedulePage>()
         val requests = mutableListOf<Pair<Set<String>, String?>>()
         var scheduleError: Throwable? = null
+
+        /** The stored copies by league filter. */
+        val stored = mutableMapOf<Set<String>, SchedulePage>()
         var scheduleCalls = 0
 
         /** When set, getSchedule suspends on it after counting the call. */
@@ -1714,6 +1867,13 @@ class ScheduleViewModelTest {
             val key = leagueIds.toSet() to pageToken
             requests += key
             return pages[key] ?: error("No page for $key")
+        }
+
+        var storedError: Throwable? = null
+
+        override suspend fun getStoredSchedule(leagueIds: List<String>): SchedulePage? {
+            storedError?.let { throw it }
+            return stored[leagueIds.toSet()]
         }
     }
 

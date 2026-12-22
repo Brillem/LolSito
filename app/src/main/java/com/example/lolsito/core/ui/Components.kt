@@ -73,13 +73,14 @@ fun AppCard(
     contentPadding: PaddingValues = PaddingValues(Spacing.CardPadding),
     horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     border: BorderStroke? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     role: Role = Role.Button,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
             .clip(Shapes.Card)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(containerColor)
             .then(if (border != null) Modifier.border(border, Shapes.Card) else Modifier)
             .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = role, onClick = onClick) else Modifier)
             .padding(contentPadding),

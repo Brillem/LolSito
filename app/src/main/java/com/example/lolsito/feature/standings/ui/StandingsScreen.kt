@@ -3,7 +3,9 @@ package com.example.lolsito.feature.standings.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +35,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -84,7 +88,6 @@ import com.example.lolsito.feature.schedule.ui.MatchCaption
 import com.example.lolsito.feature.schedule.ui.MatchScoreboard
 import com.example.lolsito.feature.schedule.ui.dayRows
 import com.example.lolsito.feature.standings.domain.StageTab
-import com.example.lolsito.feature.standings.domain.TeamOption
 import com.example.lolsito.feature.standings.domain.identity
 import com.example.lolsito.feature.standings.domain.stageTabs
 import com.example.lolsito.feature.standings.domain.Ranking
@@ -260,30 +263,42 @@ fun StandingsList(
     showStageHeaders: Boolean = true,
 ) {
     val shown = if (showStageHeaders) rows else rows.filterNot { it is StandingsRow.StageHeader }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = ListEndPadding) {
-        itemsIndexed(shown, key = { _, row -> row.key }) { index, row ->
-            when (row) {
-                is StandingsRow.StageHeader -> SectionTitle(row.name)
-                is StandingsRow.SectionHeader -> GroupLabel(row.name, color = MaterialTheme.colorScheme.inversePrimary)
-                is StandingsRow.TableHeader -> TableHeader()
-                is StandingsRow.RankingRow -> RankingRow(
-                    row,
-                    onTeamClick,
-                    favorite = row.isFavorite(favoriteNames),
-                    // The table ends where the next row is not another ranking.
-                    last = shown.getOrNull(index + 1) !is StandingsRow.RankingRow,
-                )
-                is StandingsRow.EmptySection -> InfoText("No standings for this section yet")
-                is StandingsRow.MatchRow -> SectionMatchRow(
-                    row,
-                    onClick = { onMatchClick(row.sectionMatch.match.id) },
-                    noSpoilers = noSpoilers,
-                    favoriteNames = favoriteNames,
-                )
-                is StandingsRow.BracketRow -> BracketView(row, onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
-                is StandingsRow.SwissRow -> SwissView(row, onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val viewport = maxWidth
+        val brackets = shown.filterIsInstance<StandingsRow.BracketRow>().associate { row ->
+            key(row.key) { row.key to rememberBracketState(row, viewport, noSpoilers, favoriteNames) }
+        }
+        val followed = brackets.values.firstOrNull { it.followed != null }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            // The bar floats over the end of the list, so the list leaves its height free.
+            contentPadding = followed?.let { PaddingValues(bottom = with(LocalDensity.current) { it.barHeight.toDp() }) } ?: ListEndPadding,
+        ) {
+            itemsIndexed(shown, key = { _, row -> row.key }) { index, row ->
+                when (row) {
+                    is StandingsRow.StageHeader -> SectionTitle(row.name)
+                    is StandingsRow.SectionHeader -> GroupLabel(row.name, color = MaterialTheme.colorScheme.inversePrimary)
+                    is StandingsRow.TableHeader -> TableHeader()
+                    is StandingsRow.RankingRow -> RankingRow(
+                        row,
+                        onTeamClick,
+                        favorite = row.isFavorite(favoriteNames),
+                        // The table ends where the next row is not another ranking.
+                        last = shown.getOrNull(index + 1) !is StandingsRow.RankingRow,
+                    )
+                    is StandingsRow.EmptySection -> InfoText("No standings for this section yet")
+                    is StandingsRow.MatchRow -> SectionMatchRow(
+                        row,
+                        onClick = { onMatchClick(row.sectionMatch.match.id) },
+                        noSpoilers = noSpoilers,
+                        favoriteNames = favoriteNames,
+                    )
+                    is StandingsRow.BracketRow -> BracketView(row, brackets.getValue(row.key), onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+                    is StandingsRow.SwissRow -> SwissView(row, onMatchClick, noSpoilers = noSpoilers, favoriteNames = favoriteNames)
+                }
             }
         }
+        followed?.let { FollowBar(it, Modifier.align(Alignment.BottomCenter)) }
     }
 }
 
@@ -333,7 +348,7 @@ private fun StageMatchesList(
                     Modifier.fillMaxWidth().padding(horizontal = Spacing.Screen),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TeamFilterChip(state.teamFilter, onClick = { sheetOpen = true })
+                    TeamFilterChip(state.teamFilter, noneLabel = "All teams", onClick = { sheetOpen = true })
                     state.teamFilterStanding?.let { line ->
                         Spacer(Modifier.width(12.dp))
                         Text(line, style = LabelText.Number, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -354,19 +369,27 @@ private fun StageMatchesList(
             )
         }
         if (sheetOpen) {
-            TeamFilterSheet(state.teamOptions, state.teamFilter, onSelectTeamFilter, onDismiss = { sheetOpen = false })
+            TeamPickerSheet(
+                title = "Team",
+                noneLabel = "All teams",
+                teams = state.teamOptions.map { it.team },
+                isFavorite = { team -> state.teamOptions.any { it.favorite && it.team == team } },
+                selected = state.teamFilter,
+                onSelect = onSelectTeamFilter,
+                onDismiss = { sheetOpen = false },
+            )
         }
     }
 }
 
-/** "All teams ▾", or the chosen team's logo and code. */
+/** [noneLabel] ("All teams ▾"), or the chosen team's logo and code. */
 @Composable
-private fun TeamFilterChip(team: Team?, onClick: () -> Unit) {
+internal fun TeamFilterChip(team: Team?, noneLabel: String, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     FilterChip(
         selected = team != null,
         onClick = onClick,
-        label = { Text(team?.code ?: "All teams", maxLines = 1, softWrap = false) },
+        label = { Text(team?.code ?: noneLabel, maxLines = 1, softWrap = false) },
         // Logos are not tinted: they are often white on transparent, which reads on the black chip.
         leadingIcon = team?.let { { TeamLogo(it.imageUrl, contentDescription = null, size = 18.dp) } },
         trailingIcon = { Icon(ChevronDownIcon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
@@ -374,26 +397,34 @@ private fun TeamFilterChip(team: Team?, onClick: () -> Unit) {
     )
 }
 
-/** "All teams" and the stage's teams (favorites first, starred); picking one closes the sheet. */
+/** [noneLabel] and then the [teams], the favorites starred; picking one closes the sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TeamFilterSheet(options: List<TeamOption>, selected: Team?, onSelect: (Team?) -> Unit, onDismiss: () -> Unit) {
+internal fun TeamPickerSheet(
+    title: String,
+    noneLabel: String,
+    teams: List<Team>,
+    isFavorite: (Team) -> Boolean,
+    selected: Team?,
+    onSelect: (Team?) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     fun pick(team: Team?) {
         onSelect(team)
         scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
     }
-    PickerSheet(title = "Team", onDismiss = onDismiss, sheetState = sheetState) {
+    PickerSheet(title = title, onDismiss = onDismiss, sheetState = sheetState) {
         LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item(key = "all-teams") { PickerRow("All teams", imageUrl = null, selected = selected == null, onClick = { pick(null) }) }
-            items(options, key = { "team:${it.team.identity}" }) { option ->
+            item(key = "none") { PickerRow(noneLabel, imageUrl = null, selected = selected == null, onClick = { pick(null) }) }
+            items(teams, key = { "team:${it.identity}" }) { team ->
                 PickerRow(
-                    label = option.team.name,
-                    imageUrl = option.team.imageUrl,
-                    selected = selected?.identity == option.team.identity,
-                    onClick = { pick(option.team) },
-                    badge = if (option.favorite) ({ FavoriteStar() }) else null,
+                    label = team.name,
+                    imageUrl = team.imageUrl,
+                    selected = selected?.identity == team.identity,
+                    onClick = { pick(team) },
+                    badge = if (isFavorite(team)) ({ FavoriteStar() }) else null,
                 )
             }
         }

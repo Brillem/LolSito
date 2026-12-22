@@ -49,7 +49,12 @@ sealed interface StandingsRow {
     /** Section (or section-less stage) with neither rankings nor matches yet. */
     data class EmptySection(override val key: String) : StandingsRow
 
-    data class MatchRow(override val key: String, val sectionMatch: SectionMatch) : StandingsRow {
+    data class MatchRow(
+        override val key: String,
+        val sectionMatch: SectionMatch,
+        /** No-spoilers mode hides one of its teams; see [concealingAdvancedTeams]. */
+        val concealed: Boolean = false,
+    ) : StandingsRow {
         val result: MatchResultDisplay
             get() = formatMatchResult(sectionMatch.state, sectionMatch.match.teams, sectionMatch.match.format)
 
@@ -60,8 +65,8 @@ sealed interface StandingsRow {
         /** Both teams are known, so the row shows them; otherwise it reads "TBD". */
         val hasBothTeams: Boolean get() = sectionMatch.match.teams.size >= 2
 
-        /** An undecided match (TBD) has no detail worth opening. */
-        val isNavigable: Boolean get() = hasBothTeams
+        /** An undecided match (TBD) has no detail worth opening, and one with a hidden team would give it away. */
+        val isNavigable: Boolean get() = hasBothTeams && !concealed
 
         /** Being played right now: list rows and bracket cards show "LIVE". */
         val isLive: Boolean get() = sectionMatch.state == MatchState.IN_PROGRESS

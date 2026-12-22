@@ -339,6 +339,33 @@ class MatchDetailHistoryViewModelTest {
     }
 
     @Test
+    fun `both teams are asked for at once`() = runTest(dispatcher) {
+        schedule.pages[null] = page(fullHistory())
+        teams.gate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf(ALPHA_ID, BETA_ID), teams.requests)
+
+        teams.gate?.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(vm.historyState.value is MatchHistoryUiState.Content)
+    }
+
+    @Test
+    fun `the start time does not wait for the older pages of the history`() = runTest(dispatcher) {
+        repository.detail = detail(MatchState.UNSTARTED)
+        schedule.pages[null] = page(listOf(series(MATCH_ID, 9, "Alpha", "Beta", state = MatchState.UNSTARTED)), older = "o1")
+        schedule.pages["o1"] = page(emptyList())
+        schedule.olderGate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(MatchHistoryUiState.Loading, vm.historyState.value)
+        assertEquals(Instant.parse("2026-01-09T12:00:00Z"), vm.startTime.value)
+    }
+
+    @Test
     fun `there is no start time when the open match is not among the history events`() = runTest(dispatcher) {
         repository.detail = detail(MatchState.UNSTARTED)
         schedule.pages[null] = page(fullHistory())

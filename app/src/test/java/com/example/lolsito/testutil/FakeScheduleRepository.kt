@@ -15,9 +15,13 @@ class FakeScheduleRepository : ScheduleRepository {
     /** When set, getSchedule suspends on it after counting the request. */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** The same for the pages after the first one. */
+    var olderGate: CompletableDeferred<Unit>? = null
+
     override suspend fun getSchedule(leagueIds: List<String>, pageToken: String?): SchedulePage {
         requests += leagueIds to pageToken
         gate?.await()
+        if (pageToken != null) olderGate?.await()
         error?.let { throw it }
         return pages.getValue(pageToken)
     }

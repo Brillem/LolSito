@@ -3,7 +3,8 @@ package com.example.lolsito.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Black surfaces with one red accent. Contrast: white on Red 4.9, Red on Black 4.3 (fine for bold
-// text and components), RedText on Black 6.5 and on the Surface 5.9, TextSecondary on Black 8.3.
+// text and components), RedText on Black 6.5 and on the Surface 5.9, TextSecondary on Black 8.3,
+// Outline on Black 3.9 and on a card 3.5 (the edge of a control needs 3).
 val Black = Color(0xFF000000)
 val Surface = Color(0xFF0D0D0D)
 val SurfaceContainer = Color(0xFF141414)
@@ -13,7 +14,7 @@ val SurfaceBright = Color(0xFF2A2A2A)
 
 val TextPrimary = Color(0xFFF2F2F2)
 val TextSecondary = Color(0xFFA3A3A3)
-val Outline = Color(0xFF4D4D4D)
+val Outline = Color(0xFF6B6B6B)
 val OutlineVariant = Color(0xFF2E2E2E)
 
 /** The accent: filled containers (LIVE badge, selected LIVE chip, buttons) with white content. */
@@ -33,6 +34,10 @@ val WinGreen = Color(0xFF3DDC84)
 
 /** The filled part of a player's health bar in a live game. */
 val HealthGreen = Color(0xFF3DDC84)
+
+/** The two sides of a game, as the game itself names and colors them. */
+val BlueSide = Color(0xFF2F80ED)
+val RedSide = Color(0xFFE5484D)
 
 /** Label colors of the dragons a team took, one per type; an unknown type uses the secondary text color. */
 val DragonInfernal = Color(0xFFFF7043)

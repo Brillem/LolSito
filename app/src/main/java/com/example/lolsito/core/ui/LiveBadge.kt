@@ -2,7 +2,6 @@ package com.example.lolsito.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +21,7 @@ fun LiveBadge(modifier: Modifier = Modifier) {
         style = LabelText.Overline,
         fontWeight = FontWeight.Bold,
         modifier = modifier
-            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp))
+            .background(MaterialTheme.colorScheme.primary, Shapes.Badge)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }

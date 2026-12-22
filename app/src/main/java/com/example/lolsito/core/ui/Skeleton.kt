@@ -67,11 +67,11 @@ fun MatchCardSkeleton(modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             SkeletonBlock(Modifier.size(width = 44.dp, height = 18.dp))
             Spacer(Modifier.width(8.dp))
-            SkeletonBlock(Modifier.size(28.dp), CircleShape)
-            Spacer(Modifier.width(20.dp))
-            SkeletonBlock(Modifier.size(width = 48.dp, height = 22.dp))
-            Spacer(Modifier.width(20.dp))
-            SkeletonBlock(Modifier.size(28.dp), CircleShape)
+            SkeletonBlock(Modifier.size(32.dp), CircleShape)
+            Spacer(Modifier.width(16.dp))
+            SkeletonBlock(Modifier.size(width = 84.dp, height = 36.dp), Shapes.Plate)
+            Spacer(Modifier.width(16.dp))
+            SkeletonBlock(Modifier.size(32.dp), CircleShape)
             Spacer(Modifier.width(8.dp))
             SkeletonBlock(Modifier.size(width = 44.dp, height = 18.dp))
         }
@@ -85,7 +85,7 @@ fun MatchCardSkeleton(modifier: Modifier = Modifier) {
 fun MatchListSkeleton(modifier: Modifier = Modifier, cards: Int = 6) {
     SkeletonScreen(modifier) {
         Column {
-            SkeletonBlock(Modifier.padding(start = Spacing.Screen, top = 16.dp, bottom = 8.dp).size(width = 120.dp, height = 16.dp))
+            SkeletonBlock(Modifier.padding(start = Spacing.Screen, top = 20.dp, bottom = 8.dp).size(width = 120.dp, height = 20.dp))
             repeat(cards) { MatchCardSkeleton() }
         }
     }

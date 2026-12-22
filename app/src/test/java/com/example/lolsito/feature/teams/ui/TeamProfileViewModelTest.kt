@@ -945,6 +945,42 @@ class TeamProfileViewModelTest {
     }
 
     @Test
+    fun `results hidden meanwhile leave the screen on refresh even when the matches fail`() = runTest(dispatcher) {
+        withFormEvents()
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.form.isNotEmpty())
+
+        preferences.noSpoilers = true
+        schedule.error = IOException("offline")
+        standings.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.noSpoilers)
+        assertEquals(emptyList<FormEntry>(), vm.uiState.value.form)
+        assertTrue(vm.uiState.value.recentTournaments.all { it.result == null })
+    }
+
+    @Test
+    fun `a failed refresh does not stop what was still loading`() = runTest(dispatcher) {
+        withStandings()
+        standings.gate = CompletableDeferred()
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertEquals(LoadStatus.Content, vm.uiState.value.matchesStatus)
+        assertNull(vm.uiState.value.standing)
+
+        teams.error = IOException("offline")
+        vm.refresh()
+        advanceUntilIdle()
+        standings.gate?.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("3rd in LCK · 12-4", vm.uiState.value.standing)
+    }
+
+    @Test
     fun `no finished matches means no form, and no spoilers hides it`() = runTest(dispatcher) {
         schedule.pages[lckFilter to null] = SchedulePage(
             events = listOf(event("u1", "2026-11-20T10:00:00Z", MatchState.UNSTARTED, "Dplus KIA", "T1")),
@@ -997,7 +1033,11 @@ class TeamProfileViewModelTest {
         val standingsRequests = mutableListOf<String>()
         var error: Throwable? = null
 
+        /** When set, getTournaments suspends on it. */
+        var gate: CompletableDeferred<Unit>? = null
+
         override suspend fun getTournaments(leagueId: String): List<Tournament> {
+            gate?.await()
             error?.let { throw it }
             return tournaments[leagueId].orEmpty()
         }

@@ -203,13 +203,14 @@ class TeamProfileViewModel(
     /** Does nothing until the profile is known ([retry] is for that) or while a load is running. */
     fun refresh() {
         if (_uiState.value.profile == null || loadJob?.isActive == true) return
-        cancelSecondaryJobs()
-        _uiState.update { it.copy(isRefreshing = true, isLoadingOlder = false) }
+        // Whatever is still loading goes on until its replacement starts, so a failed refresh takes nothing away.
+        _uiState.update { it.copy(isRefreshing = true) }
         loadJob = viewModelScope.launch {
             try {
                 val noSpoilers = readNoSpoilers()
+                showNoSpoilers(noSpoilers)
                 val profile = swallowFailure { teamsRepository.getTeam(teamId) } ?: return@launch
-                _uiState.update { it.copy(noSpoilers = noSpoilers, profile = profile) }
+                _uiState.update { it.copy(profile = profile) }
                 loadStanding(profile)
                 loadRecentTournaments(profile, noSpoilers)
                 val filter = teamScheduleLeagueIds(resolveHomeLeagueId(profile) ?: originLeagueId)
@@ -221,6 +222,12 @@ class TeamProfileViewModel(
         }
     }
 
+    /** Results hidden on another screen leave this one at once, whether or not the requests that follow work. */
+    private fun showNoSpoilers(noSpoilers: Boolean) = _uiState.update { state ->
+        if (!noSpoilers || state.noSpoilers) state.copy(noSpoilers = noSpoilers)
+        else state.copy(noSpoilers = true, form = emptyList(), recentTournaments = state.recentTournaments.map { it.copy(result = null) })
+    }
+
     private fun cancelSecondaryJobs() {
         pagingJob?.cancel()
         lineupJob?.cancel()
@@ -229,6 +236,7 @@ class TeamProfileViewModel(
     }
 
     private fun showFirstPage(profile: TeamProfile, filter: List<String>, page: SchedulePage) {
+        pagingJob?.cancel()
         leagueIds = filter
         events = mergeEvents(emptyList(), page.events.filter { it.isPlayedBy(profile.name) })
         olderToken = page.olderToken
@@ -278,6 +286,7 @@ class TeamProfileViewModel(
     /** Runs on its own, so the matches and "Load older" never wait for it. */
     private fun loadLineup(profile: TeamProfile) {
         val candidates = lineupCandidateMatchIds(events)
+        lineupJob?.cancel()
         lineupJob = viewModelScope.launch {
             val ids = findLineup(candidates) { lineupRepository.getLineup(it, profile.id) } ?: return@launch
             val split = splitRoster(profile.roster, ids) ?: return@launch
@@ -287,6 +296,7 @@ class TeamProfileViewModel(
 
     /** Runs on its own, concurrently with the matches; every failure is silent. */
     private fun loadStanding(profile: TeamProfile) {
+        standingJob?.cancel()
         standingJob = viewModelScope.launch {
             try {
                 val leagues = leaguesRepository.getLeagues()
@@ -306,6 +316,7 @@ class TeamProfileViewModel(
 
     /** Runs on its own, concurrently with the matches; every failure is silent. */
     private fun loadRecentTournaments(profile: TeamProfile, noSpoilers: Boolean) {
+        tournamentsJob?.cancel()
         tournamentsJob = viewModelScope.launch {
             try {
                 val leagues = try {

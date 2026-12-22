@@ -50,6 +50,8 @@ class BracketState internal constructor(
     private val roundState: MutableIntState,
     private val followedState: MutableState<String?>,
     private val stepState: MutableIntState,
+    /** Outlives this state, which is made again when the standings are refreshed under a bar that stays as it is. */
+    barHeightState: MutableIntState,
 ) {
     val labels: List<String> = roundLabels(columns)
 
@@ -76,7 +78,7 @@ class BracketState internal constructor(
     internal val stepCard = BringIntoViewRequester()
 
     /** How much of the end of the list the bar floating over it covers, in pixels. */
-    internal var barHeight by mutableIntStateOf(0)
+    internal var barHeight by barHeightState
 
     private fun target(column: Int): Int = centers[column].coerceIn(0, scroll.maxValue)
 
@@ -86,7 +88,8 @@ class BracketState internal constructor(
     }
 
     /** Remembers the round the tree was dragged to; never returns. */
-    internal suspend fun keepRound() = snapshotFlow { round }.collect { if (!scroll.isScrollInProgress) roundState.intValue = it }
+    internal suspend fun keepRound() = snapshotFlow { if (scroll.isScrollInProgress) null else round }
+        .collect { settled -> if (settled != null) roundState.intValue = settled }
 
     /** Starts at the team's first match; null goes back to the whole bracket. */
     suspend fun follow(team: Team?) {
@@ -148,6 +151,7 @@ internal fun rememberBracketState(
         val scroll = remember(centers) { ScrollState(centers.getOrElse(round.intValue) { 0 }.coerceAtLeast(0)) }
         val followed = rememberSaveable { mutableStateOf<String?>(null) }
         val step = rememberSaveable { mutableIntStateOf(0) }
+        val barHeight = remember { mutableIntStateOf(0) }
         val state = remember(columns, teams, centers, scroll) {
             BracketState(
                 columns = columns,
@@ -160,6 +164,7 @@ internal fun rememberBracketState(
                 roundState = round,
                 followedState = followed,
                 stepState = step,
+                barHeightState = barHeight,
             )
         }
         LaunchedEffect(state) { state.keepRound() }
